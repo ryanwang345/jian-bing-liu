@@ -8,6 +8,7 @@ import {
   createCustomerWalletToken,
   CUSTOMER_WALLET_COOKIE_NAME,
   CUSTOMER_WALLET_MAX_AGE_SEC,
+  CUSTOMER_WALLET_SIGNED_OUT_COOKIE,
 } from "@/lib/customer-wallet-auth";
 
 export const dynamic = "force-dynamic";
@@ -156,6 +157,13 @@ export async function POST(request: Request) {
       secure: isProd,
       path: "/",
       maxAge: CUSTOMER_WALLET_MAX_AGE_SEC,
+    });
+    response.cookies.set(CUSTOMER_WALLET_SIGNED_OUT_COOKIE, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isProd,
+      path: "/",
+      maxAge: 0,
     });
 
     return response;

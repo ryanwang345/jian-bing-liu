@@ -11,6 +11,7 @@ import {
   createCustomerWalletToken,
   CUSTOMER_WALLET_COOKIE_NAME,
   CUSTOMER_WALLET_MAX_AGE_SEC,
+  CUSTOMER_WALLET_SIGNED_OUT_COOKIE,
   getCustomerWalletSession,
 } from "@/lib/customer-wallet-auth";
 
@@ -33,8 +34,12 @@ export async function GET() {
     }
   }
 
-  // Seamless auto-upgrade if this browser holds a valid `jbl_coupon_device` cookie
-  const deviceCode = cookieStore.get(DEVICE_COUPON_COOKIE_NAME)?.value;
+  // Seamless auto-upgrade if this browser holds a valid `jbl_coupon_device` cookie and hasn't explicitly signed out
+  const signedOutExplicitly =
+    cookieStore.get(CUSTOMER_WALLET_SIGNED_OUT_COOKIE)?.value === "1";
+  const deviceCode = !signedOutExplicitly
+    ? cookieStore.get(DEVICE_COUPON_COOKIE_NAME)?.value
+    : undefined;
   if (deviceCode) {
     const fallbackWallet = await resolveWalletFromDeviceCookie(deviceCode);
     if (fallbackWallet) {

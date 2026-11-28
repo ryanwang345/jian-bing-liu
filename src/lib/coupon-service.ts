@@ -699,61 +699,64 @@ async function sendCouponEmailIfConfigured(
   <!doctype html>
   <html lang="zh-Hans">
   <body style="margin: 0; padding: 0; background-color: #fbf6ec; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif; color: #1c1816;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #fbf6ec; padding: 28px 14px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #fbf6ec; padding: 34px 14px;">
       <tr>
         <td align="center">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 540px; background-color: #ffffff; border: 1px solid #e6d2ae; border-radius: 24px; overflow: hidden; box-shadow: 0 12px 32px rgba(26, 22, 20, 0.08);">
-            <!-- Vermilion Brand Header -->
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 560px; background-color: #ffffff; border: 1px solid #e6d7be; border-radius: 24px; overflow: hidden; box-shadow: 0 18px 44px rgba(28, 24, 22, 0.08);">
+            <!-- Website-Matched Parchment Top Header with Official Logo -->
             <tr>
-              <td style="background: linear-gradient(135deg, #8f1414 0%, #b8251c 100%); background-color: #b8251c; padding: 26px 28px 22px; text-align: left;">
+              <td style="background-color: #fdf9f1; padding: 22px 28px; border-bottom: 1px solid #e6d7be; text-align: left;">
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                   <tr>
+                    <td width="58" style="vertical-align: middle; padding-right: 12px;">
+                      <img src="https://jianbingliu.uk/images/logo.png" alt="Jian Bing Liu 煎饼刘" width="48" height="48" style="display: block; width: 48px; height: 48px; border-radius: 50%; background-color: #000000; border: 1.5px solid #1c1816;" />
+                    </td>
                     <td style="vertical-align: middle;">
-                      <span style="display: inline-block; width: 34px; height: 34px; line-height: 34px; text-align: center; border-radius: 8px; background-color: #f0c26e; color: #8f1414; font-weight: 800; font-size: 16px; vertical-align: middle; margin-right: 10px;">刘</span>
-                      <span style="color: #ffffff; font-size: 20px; font-weight: 800; letter-spacing: 0.02em; vertical-align: middle;">煎饼刘 · Jian Bing Liu</span>
+                      <div style="font-size: 11px; font-weight: 700; color: #b8251c; letter-spacing: 0.16em; text-transform: uppercase;">
+                        JIAN BING LIU
+                      </div>
+                      <div style="margin-top: 2px; color: #1c1816; font-size: 21px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.2;">
+                        煎饼刘 <span style="font-size: 13px; font-weight: 600; color: #6e6258;">· Official E-Voucher / 专属优惠券</span>
+                      </div>
                     </td>
                   </tr>
                 </table>
-                <p style="margin: 10px 0 0; font-size: 12px; color: #fde8c8; letter-spacing: 0.04em;">
-                  124 Camden Road, London NW1 9EE · 专属电子优惠券
-                </p>
               </td>
             </tr>
-            <tr>
-              <td style="height: 3px; background-color: #f0c26e; font-size: 0; line-height: 0;">&nbsp;</td>
-            </tr>
 
-            <!-- Main Content -->
+            <!-- Main White Card Body -->
             <tr>
               <td style="padding: 28px 28px 24px;">
-                <p style="margin: 0 0 6px; font-size: 15px; font-weight: 700; color: #1c1816;">
-                  ${safeName ? `你好，${safeName} / Hello ${safeName},` : "你好 / Hello,"}
+                <p style="margin: 0 0 6px; font-size: 16px; font-weight: 700; color: #1c1816;">
+                  ${safeName ? `Hello ${safeName} / 你好，${safeName},` : "Hello / 你好,"}
                 </p>
-                <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #5c514a;">
-                  你的专属优惠券已放入个人卡包：<strong style="color: #9c2d1d;">${safeOfferZh}</strong>（${safeOfferEn}）。
+                <p style="margin: 0 0 22px; font-size: 14px; line-height: 1.65; color: #594f47;">
+                  你的专属优惠券已放入个人卡包：<strong style="color: #b8251c;">${safeOfferZh}</strong>。<br/>
+                  <span style="font-size: 13px; color: #7a6d61;">Your voucher is ready in your wallet: <strong style="color: #1c1816;">${safeOfferEn}</strong>.</span>
                 </p>
 
-                <!-- Select-all Voucher Box -->
-                <div style="border: 2px dashed #c84b31; border-radius: 18px; padding: 22px 16px; text-align: center; background-color: #fbf8f3;">
-                  <div style="display: inline-block; background-color: #9c2d1d; color: #ffffff; font-size: 12px; font-weight: 700; padding: 4px 12px; border-radius: 999px; letter-spacing: 0.05em;">
-                    ${safeDiscountZh} · ${safeDiscountEn}
+                <!-- Signature Warm Dark Espresso Showcase Block (matches Image 2 dark band) -->
+                <div style="background-color: #1e1813; border: 1px solid #3d2e22; border-radius: 20px; padding: 24px 18px; text-align: center;">
+                  <div style="font-size: 11px; font-weight: 700; color: #e0a956; letter-spacing: 0.12em; text-transform: uppercase;">
+                    ${safeDiscountEn} · ${safeDiscountZh}
                   </div>
                   <div style="margin: 16px 0 12px;">
-                    <span style="display: inline-block; background-color: #ffffff; border: 1px solid #e6d2ae; border-radius: 12px; padding: 10px 22px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 30px; font-weight: 800; letter-spacing: 0.12em; color: #1c1816; user-select: all; -webkit-user-select: all;">${safeCode}</span>
+                    <span style="display: inline-block; background-color: #fbf6ec; border: 1.5px solid #e0a956; border-radius: 12px; padding: 11px 24px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 30px; font-weight: 800; letter-spacing: 0.14em; color: #1c1816; user-select: all; -webkit-user-select: all;">${safeCode}</span>
                   </div>
-                  <div style="font-size: 12px; color: #786a5e;">
-                    点击上方券码可一键全选复制 · 有效期至 <strong>${expiryDate}</strong>
+                  <div style="font-size: 12px; color: #e7ddd0; line-height: 1.6;">
+                    👆 Tap code to select &amp; copy · Valid until <strong style="color: #e0a956;">${expiryDate}</strong><br/>
+                    <span style="font-size: 11px; color: #b8aba0;">点击上方券码可一键全选复制 · 有效期至 ${expiryDate}</span>
                   </div>
                 </div>
 
-                <!-- Primary CTA -->
-                <div style="text-align: center; margin: 24px 0 18px;">
-                  <a href="${walletUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #b8251c; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 13px 28px; border-radius: 999px; box-shadow: 0 6px 16px rgba(184, 37, 28, 0.25);">
-                    🎟️ 一键打开「我的优惠券」出示二维码
+                <!-- Signature Cinnabar Red Pill CTA -->
+                <div style="text-align: center; margin: 24px 0 20px;">
+                  <a href="${walletUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #b8251c; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 13px 30px; border-radius: 999px; box-shadow: 0 8px 20px rgba(184, 37, 28, 0.25);">
+                    🎟️ Open My Coupons / 打开我的优惠券
                   </a>
                 </div>
 
-                <div style="border-top: 1px solid #efe4d2; padding-top: 16px; font-size: 12px; line-height: 1.65; color: #6e6258;">
+                <div style="border-top: 1px solid #efe4d2; padding-top: 16px; font-size: 12px; line-height: 1.7; color: #6e6258;">
                   <p style="margin: 0 0 4px;">
                     • 限到店柜台直接点餐单笔满 £10 使用（每单限 1 张，不与外卖平台同享）。
                   </p>
@@ -764,10 +767,11 @@ async function sendCouponEmailIfConfigured(
               </td>
             </tr>
 
-            <!-- Footer -->
+            <!-- Warm Cream Footer -->
             <tr>
-              <td style="background-color: #f8f1e4; padding: 14px 28px; border-top: 1px solid #e6d2ae; font-size: 11px; color: #7a6d61; text-align: center;">
-                Jian Bing Liu 煎饼刘 · <a href="mailto:info@jianbingliu.uk" style="color: #9c2d1d; text-decoration: none; font-weight: 600;">info@jianbingliu.uk</a> · <a href="https://jianbingliu.uk" style="color: #9c2d1d; text-decoration: none; font-weight: 600;">jianbingliu.uk</a>
+              <td style="background-color: #f6ede0; padding: 16px 28px; border-top: 1px solid #e6d7be; font-size: 11px; color: #6e6258; text-align: center;">
+                Jian Bing Liu 煎饼刘 · 124 Camden Rd, London NW1 9EE<br/>
+                <a href="mailto:info@jianbingliu.uk" style="color: #b8251c; text-decoration: none; font-weight: 600;">info@jianbingliu.uk</a> · <a href="https://jianbingliu.uk" style="color: #b8251c; text-decoration: none; font-weight: 600;">jianbingliu.uk</a>
               </td>
             </tr>
           </table>
@@ -798,7 +802,7 @@ async function sendCouponEmailIfConfigured(
         from: fromEmail,
         reply_to: DEFAULT_RESEND_REPLY_TO,
         to: [coupon.email],
-        subject: `${coupon.couponCode} — Jian Bing Liu 煎饼刘专属优惠券 (${coupon.discountLabelEn})`,
+        subject: `${coupon.couponCode} — Jian Bing Liu Voucher (${coupon.discountLabelEn}) / 煎饼刘专属优惠券`,
         html,
         text,
       }),
@@ -2064,66 +2068,68 @@ export async function requestCustomerWalletOtp(input: {
   <!doctype html>
   <html lang="zh-Hans">
   <body style="margin: 0; padding: 0; background-color: #fbf6ec; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif; color: #1c1816;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #fbf6ec; padding: 28px 14px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #fbf6ec; padding: 34px 14px;">
       <tr>
         <td align="center">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 540px; background-color: #ffffff; border: 1px solid #e6d2ae; border-radius: 24px; overflow: hidden; box-shadow: 0 12px 32px rgba(26, 22, 20, 0.08);">
-            <!-- Vermilion Brand Header -->
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 560px; background-color: #ffffff; border: 1px solid #e6d7be; border-radius: 24px; overflow: hidden; box-shadow: 0 18px 44px rgba(28, 24, 22, 0.08);">
+            <!-- Website-Matched Parchment Top Header with Official Logo -->
             <tr>
-              <td style="background: linear-gradient(135deg, #8f1414 0%, #b8251c 100%); background-color: #b8251c; padding: 24px 28px 20px; text-align: left;">
+              <td style="background-color: #fdf9f1; padding: 22px 28px; border-bottom: 1px solid #e6d7be; text-align: left;">
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                   <tr>
+                    <td width="58" style="vertical-align: middle; padding-right: 12px;">
+                      <img src="https://jianbingliu.uk/images/logo.png" alt="Jian Bing Liu 煎饼刘" width="48" height="48" style="display: block; width: 48px; height: 48px; border-radius: 50%; background-color: #000000; border: 1.5px solid #1c1816;" />
+                    </td>
                     <td style="vertical-align: middle;">
-                      <span style="display: inline-block; width: 34px; height: 34px; line-height: 34px; text-align: center; border-radius: 8px; background-color: #f0c26e; color: #8f1414; font-weight: 800; font-size: 16px; vertical-align: middle; margin-right: 10px;">刘</span>
-                      <span style="color: #ffffff; font-size: 20px; font-weight: 800; letter-spacing: 0.02em; vertical-align: middle;">煎饼刘 · Jian Bing Liu</span>
+                      <div style="font-size: 11px; font-weight: 700; color: #b8251c; letter-spacing: 0.16em; text-transform: uppercase;">
+                        JIAN BING LIU
+                      </div>
+                      <div style="margin-top: 2px; color: #1c1816; font-size: 21px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.2;">
+                        煎饼刘 <span style="font-size: 13px; font-weight: 600; color: #6e6258;">· Coupon Wallet / 优惠券卡包验证</span>
+                      </div>
                     </td>
                   </tr>
                 </table>
-                <p style="margin: 10px 0 0; font-size: 12px; color: #fde8c8; letter-spacing: 0.04em;">
-                  我的优惠券卡包 · 登录安全验证 / Coupon Wallet Verification
-                </p>
               </td>
             </tr>
-            <tr>
-              <td style="height: 3px; background-color: #f0c26e; font-size: 0; line-height: 0;">&nbsp;</td>
-            </tr>
 
-            <!-- Main Content -->
+            <!-- Main White Card Body -->
             <tr>
               <td style="padding: 28px 28px 24px;">
-                <p style="margin: 0 0 8px; font-size: 15px; font-weight: 700; color: #1c1816;">
-                  ${safeCustomerName ? `你好，${safeCustomerName} / Hi ${safeCustomerName},` : "你好 / Hello,"}
+                <p style="margin: 0 0 8px; font-size: 16px; font-weight: 700; color: #1c1816;">
+                  ${safeCustomerName ? `Hello ${safeCustomerName} / 你好，${safeCustomerName},` : "Hello / 你好,"}
                 </p>
-                <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.65; color: #5c514a;">
-                  你正在登录煎饼刘「我的优惠券」卡包。请使用下方 6 位一次性验证码完成验证：<br/>
-                  <span style="font-size: 13px; color: #786a5e;">Enter this 6-digit verification code to access your Jian Bing Liu coupons:</span>
+                <p style="margin: 0 0 22px; font-size: 14px; line-height: 1.65; color: #594f47;">
+                  你正在登录煎饼刘「我的优惠券」卡包，请使用下方 6 位一次性验证码：<br/>
+                  <span style="font-size: 13px; color: #7a6d61;">Enter this 6-digit verification code to access your Jian Bing Liu coupons:</span>
                 </p>
 
-                <!-- Interactive Select-All OTP Box (contiguous digits, zero hidden spaces) -->
-                <div style="border: 2px dashed #c84b31; border-radius: 18px; padding: 22px 16px; text-align: center; background-color: #fbf8f3;">
-                  <div style="font-size: 11px; font-weight: 700; color: #9c2d1d; letter-spacing: 0.12em; text-transform: uppercase;">
+                <!-- Signature Warm Dark Espresso OTP Panel (matches Image 2 dark section) -->
+                <div style="background-color: #1e1813; border: 1px solid #3d2e22; border-radius: 20px; padding: 24px 18px; text-align: center;">
+                  <div style="font-size: 11px; font-weight: 700; color: #e0a956; letter-spacing: 0.14em; text-transform: uppercase;">
                     6-DIGIT VERIFICATION CODE · 6 位安全验证码
                   </div>
-                  <div style="margin: 14px 0 12px;">
-                    <span style="display: inline-block; background-color: #ffffff; border: 1.5px solid #e6d2ae; border-radius: 14px; padding: 12px 26px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 38px; font-weight: 800; letter-spacing: 0.18em; color: #1c1816; user-select: all; -webkit-user-select: all;">${otpCode}</span>
+                  <div style="margin: 16px 0 14px;">
+                    <span style="display: inline-block; background-color: #fbf6ec; border: 1.5px solid #e0a956; border-radius: 14px; padding: 12px 28px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 38px; font-weight: 800; letter-spacing: 0.18em; color: #1c1816; user-select: all; -webkit-user-select: all;">${otpCode}</span>
                   </div>
-                  <div style="font-size: 12px; font-weight: 600; color: #5c514a;">
-                    👆 点按数字即可全选复制（无空格） · <span style="color: #9c2d1d;">10 分钟内有效</span>
+                  <div style="font-size: 12px; font-weight: 600; color: #e7ddd0; line-height: 1.6;">
+                    👆 Tap code to select &amp; copy · <span style="color: #e0a956;">Valid 10 mins</span><br/>
+                    <span style="font-size: 11px; color: #b8aba0;">点按数字即可全选复制（无空格） · 10 分钟内有效</span>
                   </div>
                 </div>
 
-                <!-- True One-Click Copy & Pre-Fill Action Button (Web Handler) -->
-                <div style="text-align: center; margin: 22px 0 18px;">
-                  <a href="${oneClickCopyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #b8251c; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 13px 28px; border-radius: 999px; box-shadow: 0 6px 16px rgba(184, 37, 28, 0.25);">
-                    📋 一键复制验证码并前往登录 · Copy &amp; Sign In
+                <!-- Signature Cinnabar Red Pill CTA -->
+                <div style="text-align: center; margin: 24px 0 18px;">
+                  <a href="${oneClickCopyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #b8251c; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 13px 30px; border-radius: 999px; box-shadow: 0 8px 20px rgba(184, 37, 28, 0.25);">
+                    📋 Copy Code &amp; Sign In · 一键复制并登录
                   </a>
-                  <p style="margin: 10px 0 0; font-size: 11px; color: #8a7b6e;">
-                    点击按钮可一键复制 <strong>${otpCode}</strong> 并自动填入卡包登录页
+                  <p style="margin: 10px 0 0; font-size: 11px; color: #7a6d61; line-height: 1.5;">
+                    Tap to copy <strong style="color: #1c1816;">${otpCode}</strong> &amp; auto-fill · 点击一键复制并自动填入登录页
                   </p>
                 </div>
 
                 <!-- Security Footer Note -->
-                <div style="border-top: 1px solid #efe4d2; padding-top: 16px; font-size: 12px; line-height: 1.65; color: #6e6258;">
+                <div style="border-top: 1px solid #efe4d2; padding-top: 16px; font-size: 12px; line-height: 1.7; color: #6e6258;">
                   <p style="margin: 0 0 4px;">
                     • 若非本人操作，请忽略此邮件，切勿将验证码转告他人。
                   </p>
@@ -2134,11 +2140,11 @@ export async function requestCustomerWalletOtp(input: {
               </td>
             </tr>
 
-            <!-- Store Footer -->
+            <!-- Warm Cream Footer -->
             <tr>
-              <td style="background-color: #f8f1e4; padding: 14px 28px; border-top: 1px solid #e6d2ae; font-size: 11px; color: #7a6d61; text-align: center;">
+              <td style="background-color: #f6ede0; padding: 16px 28px; border-top: 1px solid #e6d7be; font-size: 11px; color: #6e6258; text-align: center;">
                 Jian Bing Liu 煎饼刘 · 124 Camden Rd, London NW1 9EE<br/>
-                <a href="mailto:info@jianbingliu.uk" style="color: #9c2d1d; text-decoration: none; font-weight: 600;">info@jianbingliu.uk</a> · <a href="https://jianbingliu.uk/my-coupons" style="color: #9c2d1d; text-decoration: none; font-weight: 600;">jianbingliu.uk/my-coupons</a>
+                <a href="mailto:info@jianbingliu.uk" style="color: #b8251c; text-decoration: none; font-weight: 600;">info@jianbingliu.uk</a> · <a href="https://jianbingliu.uk/my-coupons" style="color: #b8251c; text-decoration: none; font-weight: 600;">jianbingliu.uk/my-coupons</a>
               </td>
             </tr>
           </table>
@@ -2168,7 +2174,7 @@ export async function requestCustomerWalletOtp(input: {
         from: fromEmail,
         reply_to: DEFAULT_RESEND_REPLY_TO,
         to: [snapshot.email],
-        subject: `${otpCode} — Jian Bing Liu 煎饼刘登录验证码`,
+        subject: `${otpCode} — Jian Bing Liu Verification Code / 煎饼刘登录验证码`,
         html: otpEmailHtml,
         text: otpEmailText,
       }),

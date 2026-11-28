@@ -3,6 +3,7 @@ import { getMenuDb } from "@/lib/cf-bindings";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 
 export const CUSTOMER_WALLET_COOKIE_NAME = "jbl_customer_wallet";
+export const CUSTOMER_WALLET_SIGNED_OUT_COOKIE = "jbl_wallet_signed_out";
 export const CUSTOMER_WALLET_MAX_AGE_SEC = 90 * 24 * 60 * 60; // 90 days
 
 export interface CustomerWalletSession {

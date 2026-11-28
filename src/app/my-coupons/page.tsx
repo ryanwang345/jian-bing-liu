@@ -7,7 +7,10 @@ import {
   isEmailOtpConfigured,
   resolveWalletFromDeviceCookie,
 } from "@/lib/coupon-service";
-import { getCustomerWalletSession } from "@/lib/customer-wallet-auth";
+import {
+  CUSTOMER_WALLET_SIGNED_OUT_COOKIE,
+  getCustomerWalletSession,
+} from "@/lib/customer-wallet-auth";
 
 export const metadata: Metadata = {
   title: "我的优惠券 · My Coupons",
@@ -35,7 +38,10 @@ export default async function MyCouponsPage({
     ? await getCustomerWalletSnapshot(session.normalizedEmail)
     : null;
 
-  if (!initialWallet) {
+  const signedOutExplicitly =
+    cookieStore.get(CUSTOMER_WALLET_SIGNED_OUT_COOKIE)?.value === "1";
+
+  if (!initialWallet && !signedOutExplicitly) {
     const deviceCode = cookieStore.get(DEVICE_COUPON_COOKIE_NAME)?.value;
     if (deviceCode) {
       initialWallet = await resolveWalletFromDeviceCookie(deviceCode);

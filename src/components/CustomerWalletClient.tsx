@@ -104,6 +104,7 @@ export function CustomerWalletClient({
   const [otpSentNotice, setOtpSentNotice] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [signedOutManually, setSignedOutManually] = useState(false);
 
   // Live QR & clock states
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -212,7 +213,8 @@ export function CustomerWalletClient({
           setEmailOtpAvailable(data.emailOtpAvailable);
         }
         if (data.authenticated && data.wallet) {
-          applyWalletUpdate(data.wallet);
+          setSignedOutManually(false);
+      applyWalletUpdate(data.wallet);
         }
       } catch {
         // Ignore background network hiccups
@@ -225,10 +227,10 @@ export function CustomerWalletClient({
 
   // If visitor claims a welcome coupon via the modal while on `/my-coupons`, auto-load wallet!
   useEffect(() => {
-    if (!wallet && modalClaimedCoupon?.couponCode) {
+    if (!wallet && modalClaimedCoupon?.couponCode && !signedOutManually) {
       void refreshWallet(true);
     }
-  }, [wallet, modalClaimedCoupon?.couponCode, refreshWallet]);
+  }, [wallet, modalClaimedCoupon?.couponCode, signedOutManually, refreshWallet]);
 
   // Attempt best-effort auto-copy when arriving via email "一键复制验证码" link
   useEffect(() => {
@@ -399,6 +401,7 @@ export function CustomerWalletClient({
         return;
       }
 
+      setSignedOutManually(false);
       applyWalletUpdate(data.wallet);
       setActiveTab(
         data.wallet.coupons.some((c) => c.effectiveStatus === "active")
@@ -461,13 +464,14 @@ export function CustomerWalletClient({
   };
 
   const handleLogout = async () => {
+    setSignedOutManually(true);
+    setWallet(null);
+    setLiveRedeemedBanner(null);
     try {
       await fetch("/api/coupons/auth", { method: "DELETE" });
     } catch {
       // Ignore
     }
-    setWallet(null);
-    setLiveRedeemedBanner(null);
   };
 
   const handleSaveQuickPin = async (e: React.FormEvent) => {
@@ -505,6 +509,7 @@ export function CustomerWalletClient({
         });
         return;
       }
+      setSignedOutManually(false);
       applyWalletUpdate(data.wallet);
       setQuickPin("");
       setSettingsMsg({
@@ -553,6 +558,7 @@ export function CustomerWalletClient({
         });
         return;
       }
+      setSignedOutManually(false);
       applyWalletUpdate(data.wallet);
       setProfileNewPin("");
       setSettingsMsg({

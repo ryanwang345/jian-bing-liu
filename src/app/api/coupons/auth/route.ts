@@ -9,6 +9,7 @@ import {
   createCustomerWalletToken,
   CUSTOMER_WALLET_COOKIE_NAME,
   CUSTOMER_WALLET_MAX_AGE_SEC,
+  CUSTOMER_WALLET_SIGNED_OUT_COOKIE,
 } from "@/lib/customer-wallet-auth";
 
 export const dynamic = "force-dynamic";
@@ -87,6 +88,13 @@ export async function POST(request: Request) {
       path: "/",
       maxAge: CUSTOMER_WALLET_MAX_AGE_SEC,
     });
+    response.cookies.set(CUSTOMER_WALLET_SIGNED_OUT_COOKIE, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 0,
+    });
 
     return response;
   } catch {
@@ -106,12 +114,21 @@ export async function DELETE() {
     { ok: true },
     { headers: { "Cache-Control": "no-store" } }
   );
+  const isProd = process.env.NODE_ENV === "production";
   response.cookies.set(CUSTOMER_WALLET_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isProd,
     path: "/",
     maxAge: 0,
+  });
+  // Remember explicit logout so `jbl_coupon_device` anti-abuse cookie won't auto-re-login
+  response.cookies.set(CUSTOMER_WALLET_SIGNED_OUT_COOKIE, "1", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isProd,
+    path: "/",
+    maxAge: CUSTOMER_WALLET_MAX_AGE_SEC,
   });
   return response;
 }
