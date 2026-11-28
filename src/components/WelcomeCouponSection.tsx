@@ -99,6 +99,58 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Live sync from server wallet so redeemed / expired coupons never appear active from stale localStorage
+  const syncLiveCouponState = useCallback(async () => {
+    try {
+      const res = await fetch("/api/coupons/wallet", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        authenticated?: boolean;
+        wallet?: { coupons?: ClaimedCouponClient[] } | null;
+      };
+      const serverCoupons = data.wallet?.coupons;
+      if (!data.authenticated || !Array.isArray(serverCoupons)) return;
+
+      if (serverCoupons.length === 0) {
+        setClaimed(null);
+        try {
+          window.localStorage.removeItem(COUPON_LOCAL_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        return;
+      }
+
+      const primary =
+        serverCoupons.find((c) => c.effectiveStatus === "active") ??
+        serverCoupons[0];
+      const nextClaimed: ClaimedCouponClient = {
+        couponCode: primary.couponCode,
+        customerName: primary.customerName,
+        offerTitleZh: primary.offerTitleZh,
+        offerTitleEn: primary.offerTitleEn,
+        discountLabelZh: primary.discountLabelZh,
+        discountLabelEn: primary.discountLabelEn,
+        maxUses: primary.maxUses,
+        usedCount: primary.usedCount,
+        remainingUses: primary.remainingUses,
+        expiresAt: primary.expiresAt,
+        effectiveStatus: primary.effectiveStatus,
+      };
+      setClaimed(nextClaimed);
+      try {
+        window.localStorage.setItem(
+          COUPON_LOCAL_STORAGE_KEY,
+          JSON.stringify(nextClaimed)
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    } catch {
+      // Ignore offline/transient sync errors
+    }
+  }, []);
+
   // Load saved coupon AND auto-pop modal for first-time / unclaimed visitors on site entry
   useEffect(() => {
     let savedCoupon: ClaimedCouponClient | null = null;
@@ -115,13 +167,24 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
       // Ignore storage errors
     }
 
+    void syncLiveCouponState();
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void syncLiveCouponState();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     if (
       !welcomeCoupon.enabled ||
       store.temporarilyClosed ||
       savedCoupon ||
       pathname?.startsWith("/my-coupons")
     ) {
-      return;
+      return () => {
+        document.removeEventListener("visibilitychange", onVisibility);
+      };
     }
 
     let dismissedThisSession = false;
@@ -131,14 +194,33 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage errors
     }
-    if (dismissedThisSession) return;
+    if (dismissedThisSession) {
+      return () => {
+        document.removeEventListener("visibilitychange", onVisibility);
+      };
+    }
 
     const timer = window.setTimeout(() => {
       setModalOpen(true);
     }, 380);
 
-    return () => window.clearTimeout(timer);
-  }, [welcomeCoupon.enabled, store.temporarilyClosed, pathname]);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [
+    welcomeCoupon.enabled,
+    store.temporarilyClosed,
+    pathname,
+    syncLiveCouponState,
+  ]);
+
+  // Re-check status whenever the modal opens so used coupons update immediately
+  useEffect(() => {
+    if (modalOpen) {
+      void syncLiveCouponState();
+    }
+  }, [modalOpen, syncLiveCouponState]);
 
   // Close on Escape & lock background scroll while modal is open
   useEffect(() => {
@@ -159,7 +241,7 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
   }, [modalOpen, closeCouponModal]);
 
   useEffect(() => {
-    if (!claimed?.couponCode) {
+    if (!claimed?.couponCode || claimed.effectiveStatus !== "active") {
       setQrDataUrl(null);
       return;
     }
@@ -186,7 +268,7 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [claimed?.couponCode]);
+  }, [claimed?.couponCode, claimed?.effectiveStatus]);
 
   // Live ticking London timestamp inside open QR modal to deter static screenshot spoofing
   useEffect(() => {
@@ -584,6 +666,48 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
                     </button>
                   </div>
                 </form>
+              ) : claimed.effectiveStatus !== "active" ? (
+                <div className="space-y-3.5 text-center">
+                  <div className="flex justify-center">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#efefef] px-3 py-1 text-xs font-bold text-[#4b5563]">
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {claimed.effectiveStatus === "redeemed"
+                        ? pick("该优惠券已到店核销使用", "Voucher Already Used")
+                        : claimed.effectiveStatus === "expired"
+                          ? pick("该优惠券已过期", "Voucher Expired")
+                          : pick("该优惠券已失效", "Voucher Void")}
+                    </span>
+                  </div>
+
+                  <div className="rounded-2xl border border-kraft-deep bg-white p-5">
+                    <p className="text-xs font-bold tracking-wider text-ink-soft uppercase">
+                      {isZh ? claimed.discountLabelZh : claimed.discountLabelEn}
+                    </p>
+                    <p className="mt-2 font-mono text-2xl font-extrabold tracking-[0.14em] text-ink-soft line-through">
+                      {claimed.couponCode}
+                    </p>
+                    <p className="mt-2 text-xs text-ink-soft">
+                      {claimed.effectiveStatus === "redeemed"
+                        ? pick(
+                            "本券已完成门店核销，无法二次扫码使用。你可以前往个人卡包查看历史记录或新派发的专属券。",
+                            "This voucher has already been redeemed in-store and cannot be reused."
+                          )
+                        : pick(
+                            `有效期至 ${claimed.expiresAt.slice(0, 10)}，当前已失效。`,
+                            `Expired on ${claimed.expiresAt.slice(0, 10)}.`
+                          )}
+                    </p>
+                  </div>
+
+                  <Link
+                    href="/my-coupons"
+                    onClick={closeCouponModal}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-ink px-4 py-3 text-xs font-bold text-parchment transition-colors hover:bg-cinnabar"
+                  >
+                    <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    {pick("打开我的优惠券卡包查看记录", "Open My Coupon Wallet")}
+                  </Link>
+                </div>
               ) : (
                 <div className="space-y-3 text-center">
                   <div className="flex flex-wrap items-center justify-center gap-2">
@@ -724,7 +848,8 @@ export function WelcomeCouponTopBar() {
     store.temporarilyClosed ||
     dismissed ||
     pathname === "/" ||
-    pathname?.startsWith("/my-coupons")
+    pathname?.startsWith("/my-coupons") ||
+    (claimed && claimed.effectiveStatus !== "active")
   ) {
     return null;
   }
@@ -855,10 +980,20 @@ export function WelcomeCouponSection() {
                 </div>
                 <h2 className="mt-1.5 font-display text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-[28px]">
                   {claimed
-                    ? pick(
-                        `你的专属立减券已就绪：${claimed.couponCode}`,
-                        `Your Welcome Voucher is Ready: ${claimed.couponCode}`
-                      )
+                    ? claimed.effectiveStatus === "active"
+                      ? pick(
+                          `你的专属立减券已就绪：${claimed.couponCode}`,
+                          `Your Welcome Voucher is Ready: ${claimed.couponCode}`
+                        )
+                      : claimed.effectiveStatus === "redeemed"
+                        ? pick(
+                            `你的优惠券（${claimed.couponCode}）已到店使用过`,
+                            `Your Voucher (${claimed.couponCode}) Has Been Used`
+                          )
+                        : pick(
+                            `你的优惠券（${claimed.couponCode}）已过期失效`,
+                            `Your Voucher (${claimed.couponCode}) Has Expired`
+                          )
                     : t(welcomeCoupon.title)}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-parchment/90 sm:text-sm">
@@ -868,19 +1003,21 @@ export function WelcomeCouponSection() {
             </div>
 
             <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-              <button
-                type="button"
-                onClick={openCouponModal}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#f0c26e] px-6 py-3.5 text-sm font-extrabold text-[#1a1614] shadow-lg transition-all hover:scale-[1.03] hover:bg-white sm:w-auto"
-              >
-                <Ticket className="h-4 w-4" aria-hidden="true" />
-                <span>
-                  {claimed
-                    ? pick("出示二维码核销", "Show QR Voucher")
-                    : t(welcomeCoupon.ctaLabel)}
-                </span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+              {(!claimed || claimed.effectiveStatus === "active") && (
+                <button
+                  type="button"
+                  onClick={openCouponModal}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#f0c26e] px-6 py-3.5 text-sm font-extrabold text-[#1a1614] shadow-lg transition-all hover:scale-[1.03] hover:bg-white sm:w-auto"
+                >
+                  <Ticket className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {claimed
+                      ? pick("出示二维码核销", "Show QR Voucher")
+                      : t(welcomeCoupon.ctaLabel)}
+                  </span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
 
               <Link
                 href="/my-coupons"
