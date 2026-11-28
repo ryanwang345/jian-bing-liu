@@ -70,6 +70,33 @@ export interface CouponActivityLogRecord {
   createdAt: string;
 }
 
+export interface StampCardRecord {
+  normalizedEmail: string;
+  email: string;
+  customerName: string;
+  cardCode: string;
+  totalStamps: number;
+  cycleNumber: number;
+  cycleStamps: number;
+  lastStampedAt: string | null;
+  lastStampedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StampActivityLogRecord {
+  id: string;
+  cardCode: string;
+  normalizedEmail: string;
+  delta: number;
+  cycleNumber: number;
+  cycleStampsAfter: number;
+  unlockedRewardCode: string | null;
+  actor: string;
+  note: string;
+  createdAt: string;
+}
+
 export interface CustomerWalletSnapshot {
   email: string;
   normalizedEmail: string;
@@ -78,6 +105,35 @@ export interface CustomerWalletSnapshot {
   marketingOptIn: boolean;
   coupons: WelcomeCouponRecord[];
   activities: CouponActivityLogRecord[];
+  stampCard: StampCardRecord | null;
+  stampLogs: StampActivityLogRecord[];
+}
+
+interface RawStampCardRow {
+  normalized_email: string;
+  email: string;
+  customer_name?: string | null;
+  card_code: string;
+  total_stamps: number;
+  cycle_number: number;
+  cycle_stamps: number;
+  last_stamped_at: string | null;
+  last_stamped_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface RawStampLogRow {
+  id: string;
+  card_code: string;
+  normalized_email: string;
+  delta: number;
+  cycle_number: number;
+  cycle_stamps_after: number;
+  unlocked_reward_code: string | null;
+  actor: string;
+  note: string;
+  created_at: string;
 }
 
 interface RawCouponRow {
@@ -431,6 +487,56 @@ async function ensureCouponsSchema(db: MenuDb): Promise<void> {
         detail TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       )`
+    )
+    .run();
+
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS customer_stamp_cards (
+        normalized_email TEXT PRIMARY KEY,
+        email TEXT NOT NULL,
+        card_code TEXT NOT NULL UNIQUE,
+        total_stamps INTEGER NOT NULL DEFAULT 0,
+        cycle_number INTEGER NOT NULL DEFAULT 1,
+        cycle_stamps INTEGER NOT NULL DEFAULT 0,
+        last_stamped_at TEXT,
+        last_stamped_by TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`
+    )
+    .run();
+
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS stamp_activity_logs (
+        id TEXT PRIMARY KEY,
+        card_code TEXT NOT NULL,
+        normalized_email TEXT NOT NULL,
+        delta INTEGER NOT NULL,
+        cycle_number INTEGER NOT NULL,
+        cycle_stamps_after INTEGER NOT NULL,
+        unlocked_reward_code TEXT,
+        actor TEXT NOT NULL DEFAULT 'staff',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`
+    )
+    .run();
+
+  await db
+    .prepare(
+      "CREATE INDEX IF NOT EXISTS idx_customer_stamp_cards_code ON customer_stamp_cards(card_code)"
+    )
+    .run();
+  await db
+    .prepare(
+      "CREATE INDEX IF NOT EXISTS idx_stamp_activity_logs_email ON stamp_activity_logs(normalized_email, created_at DESC)"
+    )
+    .run();
+  await db
+    .prepare(
+      "CREATE INDEX IF NOT EXISTS idx_stamp_activity_logs_created ON stamp_activity_logs(created_at DESC)"
     )
     .run();
 
@@ -1749,6 +1855,8 @@ export async function listWelcomeCoupons(limit = 150): Promise<{
   coupons: WelcomeCouponRecord[];
   stats: CouponStatsSummary;
   logs: CouponActivityLogRecord[];
+  stampCards: StampCardRecord[];
+  stampLogs: StampActivityLogRecord[];
 }> {
   const db = await getMenuDb();
   if (!db) {
@@ -1764,13 +1872,23 @@ export async function listWelcomeCoupons(limit = 150): Promise<{
         todayRedeemed: 0,
       },
       logs: [],
+      stampCards: [],
+      stampLogs: [],
     };
   }
 
   await ensureCouponsSchema(db);
 
   const safeLimit = Math.min(300, Math.max(1, Math.round(limit)));
-  const [welcomeRows, voucherRows, logRows, welcomeStats, voucherStats] =
+  const [
+    welcomeRows,
+    voucherRows,
+    logRows,
+    welcomeStats,
+    voucherStats,
+    stampCardRows,
+    stampLogRows,
+  ] =
     await Promise.all([
       db
         .prepare(
@@ -1827,6 +1945,20 @@ export async function listWelcomeCoupons(limit = 150): Promise<{
           voided: number | null;
           today_redeemed: number | null;
         }>(),
+      db
+        .prepare(
+          `SELECT sc.*, COALESCE(wa.customer_name, '') AS customer_name
+           FROM customer_stamp_cards sc
+           LEFT JOIN customer_wallet_accounts wa ON wa.normalized_email = sc.normalized_email
+           ORDER BY sc.updated_at DESC
+           LIMIT 100`
+        )
+        .all<RawStampCardRow>(),
+      db
+        .prepare(
+          "SELECT * FROM stamp_activity_logs ORDER BY created_at DESC LIMIT 80"
+        )
+        .all<RawStampLogRow>(),
     ]);
 
   const combined = [
@@ -1855,6 +1987,377 @@ export async function listWelcomeCoupons(limit = 150): Promise<{
         Number(voucherStats?.today_redeemed ?? 0),
     },
     logs: (logRows.results ?? []).map(toActivityLogRecord),
+    stampCards: (stampCardRows.results ?? []).map(toStampCardRecord),
+    stampLogs: (stampLogRows.results ?? []).map(toStampLogRecord),
+  };
+}
+
+function toStampCardRecord(row: RawStampCardRow): StampCardRecord {
+  return {
+    normalizedEmail: row.normalized_email,
+    email: row.email,
+    customerName: row.customer_name ?? "",
+    cardCode: row.card_code,
+    totalStamps: Number(row.total_stamps ?? 0),
+    cycleNumber: Number(row.cycle_number ?? 1),
+    cycleStamps: Number(row.cycle_stamps ?? 0),
+    lastStampedAt: row.last_stamped_at ?? null,
+    lastStampedBy: row.last_stamped_by ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toStampLogRecord(row: RawStampLogRow): StampActivityLogRecord {
+  return {
+    id: row.id,
+    cardCode: row.card_code,
+    normalizedEmail: row.normalized_email,
+    delta: Number(row.delta ?? 1),
+    cycleNumber: Number(row.cycle_number ?? 1),
+    cycleStampsAfter: Number(row.cycle_stamps_after ?? 0),
+    unlockedRewardCode: row.unlocked_reward_code ?? null,
+    actor: row.actor,
+    note: row.note,
+    createdAt: row.created_at,
+  };
+}
+
+function generateStampCardCode(): string {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let suffix = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    suffix += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  }
+  return `STAMP-${suffix}`;
+}
+
+export function normalizeStampCardCode(raw: string): string | null {
+  const clean = raw.trim().toUpperCase().replace(/\s+/g, "");
+  if (/^STAMP-[A-Z0-9]{4,12}$/.test(clean)) return clean;
+  return null;
+}
+
+async function ensureCustomerStampCard(
+  db: MenuDb,
+  normalizedEmail: string,
+  email: string,
+  customerName = ""
+): Promise<StampCardRecord | null> {
+  const existing = await db
+    .prepare(
+      `SELECT sc.*, COALESCE(wa.customer_name, '') AS customer_name
+       FROM customer_stamp_cards sc
+       LEFT JOIN customer_wallet_accounts wa ON wa.normalized_email = sc.normalized_email
+       WHERE sc.normalized_email = ?`
+    )
+    .bind(normalizedEmail)
+    .first<RawStampCardRow>();
+
+  if (existing) {
+    return toStampCardRecord(existing);
+  }
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const cardCode = generateStampCardCode();
+    try {
+      await db
+        .prepare(
+          `INSERT INTO customer_stamp_cards (
+             normalized_email, email, card_code, total_stamps, cycle_number, cycle_stamps
+           ) VALUES (?, ?, ?, 0, 1, 0)
+           ON CONFLICT(normalized_email) DO NOTHING`
+        )
+        .bind(normalizedEmail, email, cardCode)
+        .run();
+
+      const row = await db
+        .prepare(
+          `SELECT sc.*, COALESCE(wa.customer_name, ?) AS customer_name
+           FROM customer_stamp_cards sc
+           LEFT JOIN customer_wallet_accounts wa ON wa.normalized_email = sc.normalized_email
+           WHERE sc.normalized_email = ?`
+        )
+        .bind(customerName, normalizedEmail)
+        .first<RawStampCardRow>();
+      if (row) return toStampCardRecord(row);
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+export async function lookupStampCardByIdentifier(
+  rawIdentifier: string
+): Promise<StampCardRecord | null> {
+  const trimmed = rawIdentifier.trim();
+  if (!trimmed) return null;
+
+  const db = await getMenuDb();
+  if (!db) return null;
+  await ensureCouponsSchema(db);
+
+  // 1. Direct STAMP-XXXXXX match
+  const stampCode = normalizeStampCardCode(trimmed);
+  if (stampCode) {
+    const row = await db
+      .prepare(
+        `SELECT sc.*, COALESCE(wa.customer_name, '') AS customer_name
+         FROM customer_stamp_cards sc
+         LEFT JOIN customer_wallet_accounts wa ON wa.normalized_email = sc.normalized_email
+         WHERE sc.card_code = ?`
+      )
+      .bind(stampCode)
+      .first<RawStampCardRow>();
+    return row ? toStampCardRecord(row) : null;
+  }
+
+  // 2. Email match
+  if (trimmed.includes("@")) {
+    const parsed = normalizeCustomerEmail(trimmed);
+    if (!parsed) return null;
+    const row = await db
+      .prepare(
+        `SELECT sc.*, COALESCE(wa.customer_name, '') AS customer_name
+         FROM customer_stamp_cards sc
+         LEFT JOIN customer_wallet_accounts wa ON wa.normalized_email = sc.normalized_email
+         WHERE sc.normalized_email = ?`
+      )
+      .bind(parsed.normalized)
+      .first<RawStampCardRow>();
+    if (row) return toStampCardRecord(row);
+
+    const accountRow = await db
+      .prepare(
+        "SELECT normalized_email, email, customer_name FROM customer_wallet_accounts WHERE normalized_email = ?"
+      )
+      .bind(parsed.normalized)
+      .first<{ normalized_email: string; email: string; customer_name: string }>();
+    if (accountRow) {
+      return ensureCustomerStampCard(
+        db,
+        accountRow.normalized_email,
+        accountRow.email,
+        accountRow.customer_name
+      );
+    }
+    return null;
+  }
+
+  // 3. Coupon code (JBL-XXXXXX) -> look up owner's stamp card
+  const couponCode = normalizeCouponCode(trimmed);
+  if (couponCode) {
+    const coupon = await findCouponAcrossTables(db, couponCode);
+    if (coupon) {
+      return ensureCustomerStampCard(
+        db,
+        coupon.normalizedEmail,
+        coupon.email,
+        coupon.customerName
+      );
+    }
+  }
+
+  return null;
+}
+
+export async function stampCustomerCard(input: {
+  identifier: string;
+  delta: 1 | -1;
+  staffIdentity: string;
+  bypassCooldown?: boolean;
+}): Promise<{
+  ok: boolean;
+  stampCard?: StampCardRecord;
+  unlockedReward?: WelcomeCouponRecord | null;
+  message: string;
+}> {
+  const db = await getMenuDb();
+  if (!db) {
+    return { ok: false, message: "未连接到 Cloudflare D1 数据库。" };
+  }
+  await ensureCouponsSchema(db);
+
+  const siteContent = await getSiteContent();
+  const stampCfg = siteContent.loyaltyStampCard;
+
+  let card = await lookupStampCardByIdentifier(input.identifier);
+  if (!card && input.identifier.includes("@")) {
+    const parsed = normalizeCustomerEmail(input.identifier);
+    if (parsed) {
+      const cleanEmail = input.identifier.trim().slice(0, 254);
+      await upsertWalletAccountOnIssue(db, {
+        normalizedEmail: parsed.normalized,
+        email: cleanEmail,
+        customerName: "",
+      });
+      card = await ensureCustomerStampCard(db, parsed.normalized, cleanEmail, "");
+    }
+  }
+
+  if (!card) {
+    return {
+      ok: false,
+      message: `找不到对应的顾客集点卡（${input.identifier}），请让顾客出示卡包中的二维码或登记邮箱。`,
+    };
+  }
+
+  if (input.delta > 0) {
+    if (!stampCfg.enabled) {
+      return { ok: false, message: "门店集点卡活动当前已暂停。" };
+    }
+
+    // 8-second cooldown prevents accidental double-tap at a busy counter
+    if (!input.bypassCooldown && card.lastStampedAt) {
+      const lastMs = parseUtcSqliteDate(card.lastStampedAt);
+      if (Number.isFinite(lastMs) && Date.now() - lastMs < 8000) {
+        return {
+          ok: false,
+          stampCard: card,
+          message:
+            "刚刚 8 秒内已经盖过一次章啦，为防手滑重复盖章已自动拦截（如需同一单多份盖章请点右侧「再补盖 1 章」）。",
+        };
+      }
+    }
+
+    const nextCycle =
+      card.cycleStamps >= 15 ? card.cycleNumber + 1 : card.cycleNumber;
+    const nextStamps = card.cycleStamps >= 15 ? 1 : card.cycleStamps + 1;
+
+    const updatedRow = await db
+      .prepare(
+        `UPDATE customer_stamp_cards
+         SET total_stamps = total_stamps + 1,
+             cycle_number = ?,
+             cycle_stamps = ?,
+             last_stamped_at = datetime('now'),
+             last_stamped_by = ?,
+             updated_at = datetime('now')
+         WHERE normalized_email = ?
+         RETURNING *`
+      )
+      .bind(nextCycle, nextStamps, input.staffIdentity, card.normalizedEmail)
+      .first<RawStampCardRow>();
+
+    if (!updatedRow) {
+      return { ok: false, message: "盖章更新失败，请重试。" };
+    }
+
+    const updatedCard = toStampCardRecord({
+      ...updatedRow,
+      customer_name: card.customerName,
+    });
+
+    // Check milestone match (Slots 5, 10, 15) and auto-issue reward voucher!
+    const hitMilestone = stampCfg.milestones.find(
+      (m) => m.slot === nextStamps
+    );
+    let unlockedReward: WelcomeCouponRecord | null = null;
+
+    if (hitMilestone) {
+      const issued = await issueCustomerVoucherByAdmin({
+        email: updatedCard.email,
+        customerName: updatedCard.customerName,
+        campaignType: "stamp_reward",
+        offerTitleZh: hitMilestone.rewardTitleZh,
+        offerTitleEn: hitMilestone.rewardTitleEn,
+        discountLabelZh: hitMilestone.discountLabelZh,
+        discountLabelEn: hitMilestone.discountLabelEn,
+        validDays: stampCfg.rewardValidDays,
+        maxUses: 1,
+        staffIdentity: input.staffIdentity,
+      });
+      if (issued.ok && issued.coupon) {
+        unlockedReward = issued.coupon;
+      }
+    }
+
+    await db
+      .prepare(
+        `INSERT INTO stamp_activity_logs (
+           id, card_code, normalized_email, delta, cycle_number, cycle_stamps_after, unlocked_reward_code, actor, note
+         ) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        crypto.randomUUID(),
+        updatedCard.cardCode,
+        updatedCard.normalizedEmail,
+        updatedCard.cycleNumber,
+        updatedCard.cycleStamps,
+        unlockedReward?.couponCode ?? null,
+        input.staffIdentity,
+        hitMilestone && unlockedReward
+          ? `盖章第 ${nextStamps}/15 格，自动解锁奖励券 ${unlockedReward.couponCode}（${hitMilestone.discountLabelZh}）`
+          : `柜台盖章成功（第 ${updatedCard.cycleNumber} 轮 · ${updatedCard.cycleStamps}/15 格）`
+      )
+      .run();
+
+    return {
+      ok: true,
+      stampCard: updatedCard,
+      unlockedReward,
+      message:
+        hitMilestone && unlockedReward
+          ? `🎉 盖章成功（${updatedCard.cycleStamps}/15）！恭喜顾客解锁「${hitMilestone.discountLabelZh}」，系统已自动把奖品券 ${unlockedReward.couponCode} 放入对方卡包！`
+          : updatedCard.cycleStamps === 15
+            ? `🎉 第 15/15 格集满啦！顾客已完成第 ${updatedCard.cycleNumber} 轮集点！`
+            : `🟥 盖章成功！当前进度：${updatedCard.cycleStamps} / 15 格（第 ${updatedCard.cycleNumber} 轮）。`,
+    };
+  }
+
+  // Undo 1 stamp (-1)
+  if (card.cycleStamps <= 0) {
+    return {
+      ok: false,
+      stampCard: card,
+      message: "本轮集点卡当前是 0 格，没有可撤销的印章。",
+    };
+  }
+
+  const rolledRow = await db
+    .prepare(
+      `UPDATE customer_stamp_cards
+       SET total_stamps = MAX(0, total_stamps - 1),
+           cycle_stamps = MAX(0, cycle_stamps - 1),
+           updated_at = datetime('now')
+       WHERE normalized_email = ? AND cycle_stamps > 0
+       RETURNING *`
+    )
+    .bind(card.normalizedEmail)
+    .first<RawStampCardRow>();
+
+  if (!rolledRow) {
+    return { ok: false, stampCard: card, message: "撤销印章失败，请重试。" };
+  }
+
+  const rolledCard = toStampCardRecord({
+    ...rolledRow,
+    customer_name: card.customerName,
+  });
+
+  await db
+    .prepare(
+      `INSERT INTO stamp_activity_logs (
+         id, card_code, normalized_email, delta, cycle_number, cycle_stamps_after, unlocked_reward_code, actor, note
+       ) VALUES (?, ?, ?, -1, ?, ?, NULL, ?, ?)`
+    )
+    .bind(
+      crypto.randomUUID(),
+      rolledCard.cardCode,
+      rolledCard.normalizedEmail,
+      rolledCard.cycleNumber,
+      rolledCard.cycleStamps,
+      input.staffIdentity,
+      `店员撤销 1 个误盖印章，当前进度：${rolledCard.cycleStamps}/15`
+    )
+    .run();
+
+  return {
+    ok: true,
+    stampCard: rolledCard,
+    message: `已撤销刚刚的 1 个印章，当前进度恢复为 ${rolledCard.cycleStamps} / 15 格。`,
   };
 }
 
@@ -1936,6 +2439,16 @@ export async function getCustomerWalletSnapshot(
   const customerName =
     accountRow?.customer_name || coupons[0]?.customerName || "";
 
+  const [stampCard, stampLogRows] = await Promise.all([
+    ensureCustomerStampCard(db, normalizedEmail, displayEmail, customerName),
+    db
+      .prepare(
+        "SELECT * FROM stamp_activity_logs WHERE normalized_email = ? ORDER BY created_at DESC LIMIT 30"
+      )
+      .bind(normalizedEmail)
+      .all<RawStampLogRow>(),
+  ]);
+
   return {
     email: displayEmail,
     normalizedEmail,
@@ -1944,6 +2457,8 @@ export async function getCustomerWalletSnapshot(
     marketingOptIn: optInFallback,
     coupons,
     activities: (activityRows.results ?? []).map(toActivityLogRecord),
+    stampCard,
+    stampLogs: (stampLogRows.results ?? []).map(toStampLogRecord),
   };
 }
 

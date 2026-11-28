@@ -21,11 +21,13 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Stamp,
   Ticket,
   UserCheck,
   XCircle,
 } from "lucide-react";
 import { useSiteContent } from "@/components/SiteContentProvider";
+import { StampCardVisual } from "@/components/StampCardVisual";
 import {
   COUPON_LOCAL_STORAGE_KEY,
   useWelcomeCoupon,
@@ -44,7 +46,13 @@ interface CustomerWalletClientProps {
   initialPrefillCode?: string;
 }
 
-type WalletTab = "active" | "redeemed" | "expired" | "history" | "settings";
+type WalletTab =
+  | "stamps"
+  | "active"
+  | "redeemed"
+  | "expired"
+  | "history"
+  | "settings";
 
 function getDaysRemaining(expiresAt: string): number {
   const iso = expiresAt.includes("T")
@@ -66,7 +74,7 @@ export function CustomerWalletClient({
   initialPrefillCode = "",
 }: CustomerWalletClientProps) {
   const { isZh, pick } = useLocale();
-  const { store, welcomeCoupon } = useSiteContent();
+  const { store, welcomeCoupon, loyaltyStampCard } = useSiteContent();
   const { claimed: modalClaimedCoupon, openCouponModal } = useWelcomeCoupon();
 
   const prefillIsSixDigitOtp = /^\d{6}$/.test(initialPrefillCode.trim());
@@ -1098,8 +1106,20 @@ export function CustomerWalletClient({
         <div className="flex flex-wrap items-center gap-1.5 px-4 py-3 sm:px-6">
           {(
             [
+              ...(loyaltyStampCard.enabled && wallet.stampCard
+                ? [
+                    {
+                      id: "stamps" as const,
+                      label: pick(
+                        `🟥 集点盖章 (${wallet.stampCard.cycleStamps}/15)`,
+                        `🟥 Stamp Card (${wallet.stampCard.cycleStamps}/15)`
+                      ),
+                      icon: Stamp,
+                    },
+                  ]
+                : []),
               {
-                id: "active",
+                id: "active" as const,
                 label: pick(
                   `未使用 (${activeCoupons.length})`,
                   `Unused (${activeCoupons.length})`
@@ -1107,7 +1127,7 @@ export function CustomerWalletClient({
                 icon: Ticket,
               },
               {
-                id: "redeemed",
+                id: "redeemed" as const,
                 label: pick(
                   `已使用过 (${redeemedCoupons.length})`,
                   `Used (${redeemedCoupons.length})`
@@ -1115,7 +1135,7 @@ export function CustomerWalletClient({
                 icon: CheckCircle2,
               },
               {
-                id: "expired",
+                id: "expired" as const,
                 label: pick(
                   `已过期 (${expiredCoupons.length})`,
                   `Expired (${expiredCoupons.length})`
@@ -1123,16 +1143,16 @@ export function CustomerWalletClient({
                 icon: Clock,
               },
               {
-                id: "history",
+                id: "history" as const,
                 label: pick("核销记录", "Activity Log"),
                 icon: History,
               },
               {
-                id: "settings",
+                id: "settings" as const,
                 label: pick("账户与密码", "Settings & PIN"),
                 icon: Settings,
               },
-            ] as const
+            ]
           ).map((tab) => {
             const Icon = tab.icon;
             const selected = activeTab === tab.id;
@@ -1171,8 +1191,49 @@ export function CustomerWalletClient({
         </div>
       )}
 
+      {/* ── Tab 0: 15-Slot Loyalty Stamp Card ── */}
+      {activeTab === "stamps" && wallet.stampCard && (
+        <div className="mt-6">
+          <StampCardVisual
+            stampCard={wallet.stampCard}
+            stampLogs={wallet.stampLogs}
+          />
+        </div>
+      )}
+
       {/* ── Tab 1: Active / Unused Vouchers ── */}
       {activeTab === "active" && (
+        <>
+          {loyaltyStampCard.enabled && wallet.stampCard && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("stamps")}
+              className="mt-5 flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d8c4a0] bg-[#fbf6ec] px-5 py-3.5 text-left transition-all hover:border-cinnabar/45 hover:bg-[#fff6e6]"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cinnabar text-white shadow-2xs">
+                  <Stamp className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-extrabold text-ink">
+                    {pick(
+                      `集点换美食卡（当前 ${wallet.stampCard.cycleStamps} / 15 格）`,
+                      `Food Stamp Card (${wallet.stampCard.cycleStamps} / 15 stamps)`
+                    )}
+                  </p>
+                  <p className="text-xs text-ink-soft">
+                    {pick(
+                      "集满第 5、10、15 格自动送免费小吃、£8 券与免费主食，点此查看 15 格集章卡与扫码集章 →",
+                      "Collect stamps at slots 5, 10 & 15 to unlock free drinks, £8 off & free mains →"
+                    )}
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-cinnabar px-3.5 py-1.5 text-xs font-extrabold text-white">
+                {pick("打开集点卡", "Open Stamp Card")}
+              </span>
+            </button>
+          )}
         <div className="mt-6 space-y-5">
           {activeCoupons.length === 0 ? (
             <div className="rounded-2xl border border-kraft-deep bg-white p-8 text-center">
@@ -1371,6 +1432,7 @@ export function CustomerWalletClient({
             </div>
           )}
         </div>
+        </>
       )}
 
       {/* ── Tab 2: Redeemed / Used Vouchers ── */}

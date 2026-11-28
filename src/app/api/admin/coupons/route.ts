@@ -4,7 +4,9 @@ import {
   issueCustomerVoucherByAdmin,
   listWelcomeCoupons,
   lookupCouponByCode,
+  lookupStampCardByIdentifier,
   redeemCouponAtomic,
+  stampCustomerCard,
   unredeemCouponByCode,
   voidCouponByCode,
 } from "@/lib/coupon-service";
@@ -19,16 +21,28 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code")?.trim();
+  const stamp = searchParams.get("stamp")?.trim();
   const recordScan = searchParams.get("scan") !== "0";
   const staff = session.identity || "admin";
 
-  if (code) {
-    const coupon = await lookupCouponByCode(
-      code,
-      recordScan ? { recordScanByStaff: staff } : undefined
-    );
+  if (stamp) {
+    const stampCard = await lookupStampCardByIdentifier(stamp);
     return NextResponse.json(
-      { ok: Boolean(coupon), coupon },
+      { ok: Boolean(stampCard), stampCard },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  if (code) {
+    const [coupon, stampCard] = await Promise.all([
+      lookupCouponByCode(
+        code,
+        recordScan ? { recordScanByStaff: staff } : undefined
+      ),
+      lookupStampCardByIdentifier(code),
+    ]);
+    return NextResponse.json(
+      { ok: Boolean(coupon), coupon, stampCard },
       { headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -49,6 +63,8 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       action?: unknown;
       code?: unknown;
+      identifier?: unknown;
+      bypassCooldown?: unknown;
       email?: unknown;
       customerName?: unknown;
       campaignType?: unknown;
@@ -66,10 +82,16 @@ export async function POST(request: Request) {
 
     if (action === "redeem") {
       const result = await redeemCouponAtomic(code, staff);
-      return NextResponse.json(result, {
-        status: result.ok ? 200 : 409,
-        headers: { "Cache-Control": "no-store" },
-      });
+      const stampCard = result.coupon
+        ? await lookupStampCardByIdentifier(result.coupon.normalizedEmail)
+        : null;
+      return NextResponse.json(
+        { ...result, stampCard },
+        {
+          status: result.ok ? 200 : 409,
+          headers: { "Cache-Control": "no-store" },
+        }
+      );
     }
 
     if (action === "unredeem") {
@@ -84,6 +106,21 @@ export async function POST(request: Request) {
       const result = await voidCouponByCode(code, staff);
       return NextResponse.json(result, {
         status: result.ok ? 200 : 400,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
+    if (action === "stamp_add" || action === "stamp_undo") {
+      const identifier =
+        typeof body.identifier === "string" ? body.identifier : code;
+      const result = await stampCustomerCard({
+        identifier,
+        delta: action === "stamp_undo" ? -1 : 1,
+        staffIdentity: staff,
+        bypassCooldown: Boolean(body.bypassCooldown),
+      });
+      return NextResponse.json(result, {
+        status: result.ok ? 200 : 409,
         headers: { "Cache-Control": "no-store" },
       });
     }

@@ -87,9 +87,29 @@ export interface WelcomeCouponConfig {
   maxUses: number;
 }
 
+export interface LoyaltyStampMilestone {
+  /** Target slot number on the 15-slot card (e.g. 5, 10, 15) */
+  slot: 5 | 10 | 15;
+  shortBadgeZh: string;
+  shortBadgeEn: string;
+  rewardTitleZh: string;
+  rewardTitleEn: string;
+  discountLabelZh: string;
+  discountLabelEn: string;
+}
+
+export interface LoyaltyStampCardConfig {
+  /** Master switch for the 15-slot customer stamp card */
+  enabled: boolean;
+  minSpendPounds: number;
+  rewardValidDays: number;
+  milestones: LoyaltyStampMilestone[];
+}
+
 export interface SiteContentConfig {
   newArrivals: NewArrivalsConfig;
   welcomeCoupon: WelcomeCouponConfig;
+  loyaltyStampCard: LoyaltyStampCardConfig;
   store: {
     nameEn: string;
     nameZh: string;
@@ -296,6 +316,40 @@ export const defaultSiteContent: SiteContentConfig = {
     ctaLabel: { zh: "免费领券", en: "Claim £2 Off" },
     validDays: 14,
     maxUses: 1,
+  },
+  loyaltyStampCard: {
+    enabled: true,
+    minSpendPounds: 10,
+    rewardValidDays: 90,
+    milestones: [
+      {
+        slot: 5,
+        shortBadgeZh: "£5 饮品/小吃",
+        shortBadgeEn: "Free Drink/Side",
+        rewardTitleZh: "集点第 5 格奖励：免费饮品或小吃",
+        rewardTitleEn: "Stamp 5 Reward: Free Drink or Snack",
+        discountLabelZh: "免费饮品 / 脆煎饺（最高抵 £5）",
+        discountLabelEn: "FREE Drink or Side (up to £5)",
+      },
+      {
+        slot: 10,
+        shortBadgeZh: "减 £8 福利",
+        shortBadgeEn: "£8 OFF Main",
+        rewardTitleZh: "集点第 10 格奖励：主食立减 £8",
+        rewardTitleEn: "Stamp 10 Reward: £8 Off Any Main",
+        discountLabelZh: "任意招牌主食立减 £8",
+        discountLabelEn: "£8 OFF Any Jian Bing or Rice Bowl",
+      },
+      {
+        slot: 15,
+        shortBadgeZh: "免费招牌主食",
+        shortBadgeEn: "FREE Main",
+        rewardTitleZh: "集满 15 格大奖：免费任选招牌主食 1 份",
+        rewardTitleEn: "Stamp 15 Grand Reward: FREE Signature Main",
+        discountLabelZh: "免费招牌煎饼 / 卤肉饭（最高 £15）",
+        discountLabelEn: "FREE Signature Jian Bing or Rice Bowl (up to £15)",
+      },
+    ],
   },
   store: {
     nameEn: restaurant.name,
@@ -1007,6 +1061,25 @@ export function mergeSiteContent(raw: unknown): SiteContentConfig {
     Number.isFinite(couponMaxUses) && couponMaxUses >= 1
       ? Math.min(Math.round(couponMaxUses), 10)
       : 1;
+
+  const stampMinSpend = Number(merged.loyaltyStampCard.minSpendPounds);
+  merged.loyaltyStampCard.minSpendPounds =
+    Number.isFinite(stampMinSpend) && stampMinSpend >= 1
+      ? Math.min(Math.round(stampMinSpend), 100)
+      : 10;
+
+  const stampRewardDays = Number(merged.loyaltyStampCard.rewardValidDays);
+  merged.loyaltyStampCard.rewardValidDays =
+    Number.isFinite(stampRewardDays) && stampRewardDays >= 7
+      ? Math.min(Math.round(stampRewardDays), 365)
+      : 90;
+
+  if (
+    !Array.isArray(merged.loyaltyStampCard.milestones) ||
+    merged.loyaltyStampCard.milestones.length !== 3
+  ) {
+    merged.loyaltyStampCard.milestones = defaultSiteContent.loyaltyStampCard.milestones;
+  }
 
   // Validate gallery categories defensively
   const validGalleryCats = new Set<GalleryCategoryKey>([

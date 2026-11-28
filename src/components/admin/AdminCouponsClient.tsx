@@ -21,15 +21,22 @@ import {
   Search,
   Send,
   Settings2,
+  Stamp,
   Ticket,
   X,
   XCircle,
 } from "lucide-react";
-import type { SiteContentConfig, WelcomeCouponConfig } from "@/data/site-content";
+import type {
+  LoyaltyStampCardConfig,
+  SiteContentConfig,
+  WelcomeCouponConfig,
+} from "@/data/site-content";
 import type {
   CouponActivityLogRecord,
   CouponEffectiveStatus,
   CouponStatsSummary,
+  StampActivityLogRecord,
+  StampCardRecord,
   WelcomeCouponRecord,
 } from "@/lib/coupon-service";
 
@@ -38,12 +45,21 @@ interface AdminCouponsClientProps {
   initialCoupons: WelcomeCouponRecord[];
   initialStats: CouponStatsSummary;
   initialLogs: CouponActivityLogRecord[];
+  initialStampCards: StampCardRecord[];
+  initialStampLogs: StampActivityLogRecord[];
   initialLookup: WelcomeCouponRecord | null;
+  initialStampLookup: StampCardRecord | null;
   initialQueryCode: string;
   initialSiteContent: SiteContentConfig;
 }
 
-type CounterListTab = "active" | "redeemed" | "expired" | "all" | "logs";
+type CounterListTab =
+  | "active"
+  | "redeemed"
+  | "expired"
+  | "all"
+  | "logs"
+  | "stamps";
 
 const STATUS_BADGE: Record<
   CouponEffectiveStatus,
@@ -119,14 +135,19 @@ function extractCouponCodeFromScan(raw: string): string | null {
   try {
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
       const parsed = new URL(trimmed);
+      const fromStamp = parsed.searchParams.get("stamp")?.trim();
+      if (fromStamp) return fromStamp.toUpperCase();
       const fromParam = parsed.searchParams.get("code")?.trim();
       if (fromParam) return fromParam.toUpperCase();
     }
   } catch {
     // Fall through to regex match
   }
+  const stampMatch = trimmed.toUpperCase().match(/\bSTAMP-[A-Z0-9]{4,12}\b/);
+  if (stampMatch) return stampMatch[0];
   const match = trimmed.toUpperCase().match(/\bJBL-[A-Z0-9]{4,12}\b/);
   if (match) return match[0];
+  if (trimmed.includes("@")) return trimmed.toLowerCase();
   if (/^[A-Z0-9]{4,12}$/i.test(trimmed)) {
     return `JBL-${trimmed.toUpperCase()}`;
   }
@@ -151,18 +172,35 @@ export function AdminCouponsClient({
   initialCoupons,
   initialStats,
   initialLogs,
+  initialStampCards,
+  initialStampLogs,
   initialLookup,
+  initialStampLookup,
   initialQueryCode,
   initialSiteContent,
 }: AdminCouponsClientProps) {
   const [coupons, setCoupons] = useState<WelcomeCouponRecord[]>(initialCoupons);
   const [stats, setStats] = useState<CouponStatsSummary>(initialStats);
   const [logs, setLogs] = useState<CouponActivityLogRecord[]>(initialLogs);
+  const [stampCards, setStampCards] =
+    useState<StampCardRecord[]>(initialStampCards);
+  const [stampLogs, setStampLogs] =
+    useState<StampActivityLogRecord[]>(initialStampLogs);
   const [codeInput, setCodeInput] = useState(initialQueryCode);
   const [selectedCoupon, setSelectedCoupon] =
     useState<WelcomeCouponRecord | null>(initialLookup);
+  const [selectedStampCard, setSelectedStampCard] =
+    useState<StampCardRecord | null>(initialStampLookup);
+  const [stampRewardNotice, setStampRewardNotice] = useState<{
+    message: string;
+    rewardCode?: string | null;
+  } | null>(null);
+  const [showStampForceConfirm, setShowStampForceConfirm] = useState(false);
+  const [isStamping, setIsStamping] = useState(false);
   const [notFoundCode, setNotFoundCode] = useState<string | null>(
-    initialQueryCode && !initialLookup ? initialQueryCode : null
+    initialQueryCode && !initialLookup && !initialStampLookup
+      ? initialQueryCode
+      : null
   );
   const [justRedeemedCode, setJustRedeemedCode] = useState<string | null>(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
@@ -198,6 +236,9 @@ export function AdminCouponsClient({
   const [couponConfig, setCouponConfig] = useState<WelcomeCouponConfig>(() =>
     structuredClone(initialSiteContent.welcomeCoupon)
   );
+  const [stampConfig, setStampConfig] = useState<LoyaltyStampCardConfig>(() =>
+    structuredClone(initialSiteContent.loyaltyStampCard)
+  );
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -213,11 +254,25 @@ export function AdminCouponsClient({
         coupons: WelcomeCouponRecord[];
         stats: CouponStatsSummary;
         logs?: CouponActivityLogRecord[];
+        stampCards?: StampCardRecord[];
+        stampLogs?: StampActivityLogRecord[];
       };
       setCoupons(data.coupons);
       setStats(data.stats);
       if (Array.isArray(data.logs)) {
         setLogs(data.logs);
+      }
+      if (Array.isArray(data.stampCards)) {
+        setStampCards(data.stampCards);
+        if (selectedStampCard) {
+          const updatedCard = data.stampCards.find(
+            (sc) => sc.cardCode === selectedStampCard.cardCode
+          );
+          if (updatedCard) setSelectedStampCard(updatedCard);
+        }
+      }
+      if (Array.isArray(data.stampLogs)) {
+        setStampLogs(data.stampLogs);
       }
       if (focusCode) {
         const updated = data.coupons.find((c) => c.couponCode === focusCode);
@@ -233,34 +288,60 @@ export function AdminCouponsClient({
     overrideCode?: string
   ) => {
     event?.preventDefault();
-    const raw = (overrideCode ?? codeInput)
-      .trim()
-      .toUpperCase()
-      .replace(/\s+/g, "");
-    if (!raw) return;
-    const target = raw.startsWith("JBL-") ? raw : `JBL-${raw}`;
-    setCodeInput(target);
+    const rawTrimmed = (overrideCode ?? codeInput).trim();
+    if (!rawTrimmed) return;
+
     setIsLookingUp(true);
     setFeedback(null);
     setNotFoundCode(null);
     setJustRedeemedCode(null);
+    setStampRewardNotice(null);
+    setShowStampForceConfirm(false);
+
+    const upper = rawTrimmed.toUpperCase().replace(/\s+/g, "");
+    const isStampQuery = upper.startsWith("STAMP-") || rawTrimmed.includes("@");
 
     try {
-      const res = await fetch(
-        `/api/admin/coupons?code=${encodeURIComponent(target)}&scan=1`,
-        { cache: "no-store" }
-      );
-      const data = (await res.json()) as {
-        ok?: boolean;
-        coupon?: WelcomeCouponRecord | null;
-      };
-      if (!res.ok || !data.coupon) {
+      if (isStampQuery) {
+        const queryVal = upper.startsWith("STAMP-") ? upper : rawTrimmed.trim();
+        setCodeInput(queryVal);
+        const res = await fetch(
+          `/api/admin/coupons?stamp=${encodeURIComponent(queryVal)}`,
+          { cache: "no-store" }
+        );
+        const data = (await res.json()) as {
+          ok?: boolean;
+          stampCard?: StampCardRecord | null;
+        };
         setSelectedCoupon(null);
-        setNotFoundCode(target);
+        if (!res.ok || !data.stampCard) {
+          setSelectedStampCard(null);
+          setNotFoundCode(queryVal);
+        } else {
+          setSelectedStampCard(data.stampCard);
+        }
       } else {
-        setSelectedCoupon(data.coupon);
+        const target = upper.startsWith("JBL-") ? upper : `JBL-${upper}`;
+        setCodeInput(target);
+        const res = await fetch(
+          `/api/admin/coupons?code=${encodeURIComponent(target)}&scan=1`,
+          { cache: "no-store" }
+        );
+        const data = (await res.json()) as {
+          ok?: boolean;
+          coupon?: WelcomeCouponRecord | null;
+          stampCard?: StampCardRecord | null;
+        };
+        if (!res.ok || !data.coupon) {
+          setSelectedCoupon(null);
+          setSelectedStampCard(null);
+          setNotFoundCode(target);
+        } else {
+          setSelectedCoupon(data.coupon);
+          setSelectedStampCard(data.stampCard ?? null);
+        }
       }
-      // Refresh logs immediately so the automatic scan record shows up right away
+
       await refreshAll();
       window.setTimeout(() => {
         statusCardRef.current?.scrollIntoView({
@@ -272,6 +353,74 @@ export function AdminCouponsClient({
       setFeedback({ type: "error", text: "网络查询失败，请重试。" });
     } finally {
       setIsLookingUp(false);
+    }
+  };
+
+  const handleStamp = async (
+    identifier: string,
+    action: "stamp_add" | "stamp_undo",
+    bypassCooldown = false
+  ) => {
+    if (
+      action === "stamp_undo" &&
+      !window.confirm("确定要撤销刚刚的 1 个印章吗？")
+    ) {
+      return;
+    }
+
+    setIsStamping(true);
+    setFeedback(null);
+    setStampRewardNotice(null);
+    setShowStampForceConfirm(false);
+
+    try {
+      const res = await fetch("/api/admin/coupons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          identifier,
+          bypassCooldown,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        stampCard?: StampCardRecord;
+        unlockedReward?: WelcomeCouponRecord | null;
+        message?: string;
+      };
+
+      if (data.stampCard) {
+        setSelectedStampCard(data.stampCard);
+      }
+
+      if (!res.ok || !data.ok) {
+        if (data.message?.includes("8 秒内")) {
+          setShowStampForceConfirm(true);
+        }
+        setFeedback({
+          type: "error",
+          text: data.message || "盖章操作失败。",
+        });
+        await refreshAll();
+        return;
+      }
+
+      try {
+        navigator.vibrate?.(data.unlockedReward ? [60, 40, 100] : 70);
+      } catch {
+        // Ignore vibration unsupported
+      }
+
+      setStampRewardNotice({
+        message: data.message || "🟥 盖章成功！",
+        rewardCode: data.unlockedReward?.couponCode ?? null,
+      });
+      await refreshAll();
+    } catch {
+      setFeedback({ type: "error", text: "网络错误，请重试。" });
+    } finally {
+      setIsStamping(false);
     }
   };
 
@@ -570,6 +719,7 @@ export function AdminCouponsClient({
       const nextContent: SiteContentConfig = {
         ...siteContent,
         welcomeCoupon: couponConfig,
+        loyaltyStampCard: stampConfig,
       };
       const res = await fetch("/api/admin/site-content", {
         method: "POST",
@@ -586,6 +736,7 @@ export function AdminCouponsClient({
       }
       setSiteContent(data.content);
       setCouponConfig(structuredClone(data.content.welcomeCoupon));
+      setStampConfig(structuredClone(data.content.loyaltyStampCard));
       setFeedback({
         type: "success",
         text: "✅ 新客领券活动规则已保存并实时生效。",
@@ -725,8 +876,8 @@ export function AdminCouponsClient({
               type="text"
               value={codeInput}
               onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-              placeholder="或手动输 6 位券码（如 7K3M2A）"
-              className="w-full rounded-xl border border-[#c9cccf] py-3 pr-3.5 pl-10 font-mono text-base font-bold uppercase text-[#1a1a1a] outline-none focus:border-[#1a1a1a]"
+              placeholder="或手动输 6 位券码（7K3M2A）、集点卡（STAMP-XXXX）或顾客邮箱"
+              className="w-full rounded-xl border border-[#c9cccf] py-3 pr-3.5 pl-10 font-mono text-sm font-bold text-[#1a1a1a] outline-none focus:border-[#1a1a1a] sm:text-base"
             />
           </div>
           <button
@@ -966,6 +1117,119 @@ export function AdminCouponsClient({
             )}
           </div>
         )}
+
+        {/* ── 顾客 15 格集点换美食盖章台（扫描券码、集点卡码或输入邮箱均可立即盖章） ── */}
+        {selectedStampCard && (
+          <div className="mt-4 rounded-2xl border-2 border-[#d8c4a0] bg-[#fbf6ec] p-5 shadow-md sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#b8251c] px-3 py-1 text-xs font-extrabold text-white">
+                  <Stamp className="h-3.5 w-3.5" />
+                  集点换美食卡 · 第 {selectedStampCard.cycleNumber} 轮（
+                  {selectedStampCard.cycleStamps} / 15 格）
+                </span>
+                <p className="mt-2 text-lg font-extrabold text-[#1c1816] sm:text-xl">
+                  顾客：{selectedStampCard.customerName || "未填称呼"}（
+                  {selectedStampCard.email}）
+                </p>
+                <p className="mt-0.5 font-mono text-xs font-bold text-[#6e6258]">
+                  集点卡号：{selectedStampCard.cardCode} · 历史总计{" "}
+                  {selectedStampCard.totalStamps} 个印章
+                </p>
+              </div>
+            </div>
+
+            {/* Compact 3×5 visual grid for Mom at the counter */}
+            <div className="mt-4 grid grid-cols-5 overflow-hidden rounded-xl border-2 border-[#1c1816] bg-white">
+              {Array.from({ length: 15 }, (_, idx) => {
+                const slot = idx + 1;
+                const stamped = slot <= selectedStampCard.cycleStamps;
+                const milestone = stampConfig.milestones.find(
+                  (m) => m.slot === slot
+                );
+                return (
+                  <div
+                    key={slot}
+                    className={`flex min-h-[46px] flex-col items-center justify-center border-r border-b border-[#1c1816]/75 p-1 text-center [&:nth-child(5n)]:border-r-0 [&:nth-child(n+11)]:border-b-0 ${
+                      stamped
+                        ? "bg-[#fee2e2]"
+                        : milestone
+                          ? "bg-[#fffbeb]"
+                          : "bg-white"
+                    }`}
+                  >
+                    <span
+                      className={`text-xs font-black ${
+                        stamped ? "text-[#b91c1c]" : "text-[#374151]"
+                      }`}
+                    >
+                      {stamped ? "🟥 " : ""}
+                      {milestone ? milestone.shortBadgeZh : slot}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {stampRewardNotice && (
+              <div
+                role="status"
+                className="mt-3 rounded-xl border-2 border-[#15803d] bg-[#f0fdf4] px-4 py-3 text-sm font-extrabold text-[#14532d]"
+              >
+                {stampRewardNotice.message}
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+              <button
+                type="button"
+                disabled={!writable || isStamping}
+                onClick={() =>
+                  void handleStamp(selectedStampCard.cardCode, "stamp_add")
+                }
+                className="flex min-h-[60px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#b8251c] px-5 py-3.5 text-base font-black text-white shadow-md transition-all hover:bg-[#991b14] active:scale-[0.99] disabled:opacity-50 sm:text-lg"
+              >
+                {isStamping ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Stamp className="h-5 w-5" />
+                )}
+                🟥 满 £{stampConfig.minSpendPounds}，给顾客盖 1 个章（+1）
+              </button>
+
+              {showStampForceConfirm && (
+                <button
+                  type="button"
+                  disabled={!writable || isStamping}
+                  onClick={() =>
+                    void handleStamp(
+                      selectedStampCard.cardCode,
+                      "stamp_add",
+                      true
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border-2 border-[#b8251c] bg-white px-4 py-3 text-xs font-extrabold text-[#b8251c] hover:bg-[#fff5f5]"
+                >
+                  确认同单再补盖 1 章
+                </button>
+              )}
+
+              {selectedStampCard.cycleStamps > 0 && (
+                <button
+                  type="button"
+                  disabled={!writable || isStamping}
+                  onClick={() =>
+                    void handleStamp(selectedStampCard.cardCode, "stamp_undo")
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#d4d4d4] bg-white px-4 py-3 text-xs font-bold text-[#4b5563] hover:bg-[#f3f4f6] disabled:opacity-45"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  撤销 1 章 (-1)
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {feedback && !justRedeemedCode && (
@@ -1062,7 +1326,8 @@ export function AdminCouponsClient({
                   label: `🟠 已过期/作废 (${stats.expired + stats.voided})`,
                 },
                 { id: "all", label: `全部券 (${coupons.length})` },
-                { id: "logs", label: `📋 自动扫码与核销流水 (${logs.length})` },
+                { id: "logs", label: `📋 自动流水 (${logs.length})` },
+                { id: "stamps", label: `🟥 顾客集点卡 (${stampCards.length})` },
               ] as const
             ).map((t) => (
               <button
@@ -1091,7 +1356,7 @@ export function AdminCouponsClient({
                 导出订阅邮箱 ({optInCount})
               </button>
             )}
-            {listTab !== "logs" && (
+            {listTab !== "logs" && listTab !== "stamps" && (
               <input
                 type="search"
                 value={searchFilter}
@@ -1103,7 +1368,99 @@ export function AdminCouponsClient({
           </div>
         </div>
 
-        {listTab === "logs" ? (
+        {listTab === "stamps" ? (
+          /* Customer Loyalty Stamp Cards & Recent Stamp Logs */
+          <div className="mt-4 space-y-5">
+            {stampCards.length === 0 ? (
+              <p className="py-6 text-center text-xs text-[#616161]">
+                暂无顾客集点卡记录。顾客领券、登录卡包或输入邮箱盖章后会自动生成。
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#e3e3e3] text-[#616161]">
+                      <th className="py-2 pr-3 font-semibold">集点卡号</th>
+                      <th className="py-2 pr-3 font-semibold">顾客邮箱 / 称呼</th>
+                      <th className="py-2 pr-3 font-semibold">本轮进度</th>
+                      <th className="py-2 pr-3 font-semibold">累计印章</th>
+                      <th className="py-2 text-right font-semibold">快捷盖章</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#efefef]">
+                    {stampCards.map((sc) => (
+                      <tr key={sc.cardCode}>
+                        <td className="py-3 pr-3 font-mono font-bold text-[#b8251c]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleLookup(undefined, sc.cardCode)
+                            }
+                            className="underline decoration-[#fca5a5] underline-offset-2"
+                          >
+                            {sc.cardCode}
+                          </button>
+                        </td>
+                        <td className="py-3 pr-3 text-[#303030]">
+                          <div className="font-medium">{sc.email}</div>
+                          {sc.customerName && (
+                            <div className="text-[11px] text-[#616161]">
+                              {sc.customerName}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 pr-3 font-bold text-[#1a1a1a]">
+                          第 {sc.cycleNumber} 轮 · {sc.cycleStamps} / 15 格
+                        </td>
+                        <td className="py-3 pr-3 tabular-nums text-[#616161]">
+                          {sc.totalStamps} 枚
+                        </td>
+                        <td className="py-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={isStamping}
+                            onClick={() =>
+                              void handleStamp(sc.cardCode, "stamp_add")
+                            }
+                            className="rounded-lg bg-[#b8251c] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#991b14] disabled:opacity-50"
+                          >
+                            🟥 盖 1 章
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {stampLogs.length > 0 && (
+              <div className="border-t border-[#efefef] pt-4">
+                <h3 className="mb-2 text-xs font-bold text-[#616161]">
+                  最近自动盖章流水（{stampLogs.length}）
+                </h3>
+                <div className="divide-y divide-[#efefef] text-xs">
+                  {stampLogs.slice(0, 20).map((sl) => (
+                    <div
+                      key={sl.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <div>
+                        <span className="mr-2 font-mono font-bold text-[#b8251c]">
+                          {sl.cardCode}
+                        </span>
+                        <span className="text-[#1a1a1a]">{sl.note}</span>
+                      </div>
+                      <span className="font-mono text-[11px] text-[#616161]">
+                        {formatShortTime(sl.createdAt)} · {sl.actor}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : listTab === "logs" ? (
           /* Automatic Audit Log Table */
           <div className="mt-4">
             <div className="mb-3 flex items-center gap-2 text-xs text-[#616161]">
@@ -1607,6 +1964,124 @@ export function AdminCouponsClient({
                   }
                   className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
                 />
+              </div>
+            </div>
+
+            <div className="space-y-3 border-t border-[#efefef] pt-4">
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#e3e3e3] bg-[#fbf6ec] p-3.5">
+                <div>
+                  <p className="text-xs font-bold text-[#1a1a1a] sm:text-sm">
+                    开启「15 格集点盖章换美食」活动
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#616161]">
+                    开启后所有顾客在「我的优惠券」都会有专属 15 格集点卡，集满第 5、10、15 格自动发美食兑换券。
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={stampConfig.enabled}
+                  onChange={(e) =>
+                    setStampConfig({
+                      ...stampConfig,
+                      enabled: e.target.checked,
+                    })
+                  }
+                  className="h-5 w-5 shrink-0 accent-[#b8251c]"
+                />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-[#303030]">
+                    每次盖章最低消费（£）
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={stampConfig.minSpendPounds}
+                    onChange={(e) =>
+                      setStampConfig({
+                        ...stampConfig,
+                        minSpendPounds: Number(e.target.value) || 10,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#303030]">
+                    解锁奖品券有效期（天）
+                  </label>
+                  <input
+                    type="number"
+                    min={7}
+                    max={365}
+                    value={stampConfig.rewardValidDays}
+                    onChange={(e) =>
+                      setStampConfig({
+                        ...stampConfig,
+                        rewardValidDays: Number(e.target.value) || 90,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {stampConfig.milestones.map((m, idx) => (
+                  <div
+                    key={m.slot}
+                    className="grid gap-2 rounded-xl border border-[#efefef] bg-[#fafafa] p-3 sm:grid-cols-3"
+                  >
+                    <div>
+                      <span className="text-[11px] font-bold text-[#b8251c]">
+                        第 {m.slot} 格 · 卡面短字（中）
+                      </span>
+                      <input
+                        type="text"
+                        value={m.shortBadgeZh}
+                        onChange={(e) => {
+                          const next = [...stampConfig.milestones];
+                          next[idx] = { ...m, shortBadgeZh: e.target.value };
+                          setStampConfig({ ...stampConfig, milestones: next });
+                        }}
+                        className="mt-1 w-full rounded-lg border border-[#c9cccf] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-bold text-[#303030]">
+                        解锁券福利标签（中文）
+                      </span>
+                      <input
+                        type="text"
+                        value={m.discountLabelZh}
+                        onChange={(e) => {
+                          const next = [...stampConfig.milestones];
+                          next[idx] = { ...m, discountLabelZh: e.target.value };
+                          setStampConfig({ ...stampConfig, milestones: next });
+                        }}
+                        className="mt-1 w-full rounded-lg border border-[#c9cccf] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-bold text-[#303030]">
+                        Reward Label (EN)
+                      </span>
+                      <input
+                        type="text"
+                        value={m.discountLabelEn}
+                        onChange={(e) => {
+                          const next = [...stampConfig.milestones];
+                          next[idx] = { ...m, discountLabelEn: e.target.value };
+                          setStampConfig({ ...stampConfig, milestones: next });
+                        }}
+                        className="mt-1 w-full rounded-lg border border-[#c9cccf] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
