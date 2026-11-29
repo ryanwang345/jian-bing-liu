@@ -6,6 +6,7 @@ import {
   MenuBrowser,
   type MenuDietaryFilter,
 } from "@/components/MenuBrowser";
+import { PromoDealsBand } from "@/components/PromoDealsBand";
 import { phoneToTelHref, useSiteContent } from "@/components/SiteContentProvider";
 import { menuCategories as defaultMenuCategories, type MenuCategory } from "@/data/menu";
 import { useLocale } from "@/lib/i18n";
@@ -78,6 +79,8 @@ export function MenuView({
       </section>
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <PromoDealsBand />
+
         <MenuBrowser
           categories={categories}
           initialDietary={initialDietary}

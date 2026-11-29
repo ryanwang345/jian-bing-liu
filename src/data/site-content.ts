@@ -106,10 +106,32 @@ export interface LoyaltyStampCardConfig {
   milestones: LoyaltyStampMilestone[];
 }
 
+export interface StorePromoRuleItem {
+  enabled: boolean;
+  title: LocalizedText;
+  offerText: LocalizedText;
+  guardrail: LocalizedText;
+}
+
+export interface StorePromotionsConfig {
+  /** Show enabled in-store promotions on Menu & Member Wallet pages */
+  bannerEnabled: boolean;
+  /** Protection: Do not allow combining coupons or multiple deals on one order */
+  enforceSinglePromoPerOrder: boolean;
+  /** Protection: Valid on walk-in counter orders only (excluded from delivery apps) */
+  walkInCounterOnly: boolean;
+  studentAndNhs: StorePromoRuleItem;
+  offPeakHappyHour: StorePromoRuleItem;
+  highMarginAddOn: StorePromoRuleItem;
+  duoShareDeal: StorePromoRuleItem;
+  socialCheckInBonus: StorePromoRuleItem;
+}
+
 export interface SiteContentConfig {
   newArrivals: NewArrivalsConfig;
   welcomeCoupon: WelcomeCouponConfig;
   loyaltyStampCard: LoyaltyStampCardConfig;
+  storePromos: StorePromotionsConfig;
   store: {
     nameEn: string;
     nameZh: string;
@@ -350,6 +372,86 @@ export const defaultSiteContent: SiteContentConfig = {
         discountLabelEn: "FREE Signature Jian Bing or Rice Bowl (up to £15)",
       },
     ],
+  },
+  storePromos: {
+    bannerEnabled: true,
+    enforceSinglePromoPerOrder: true,
+    walkInCounterOnly: true,
+    studentAndNhs: {
+      enabled: true,
+      title: {
+        zh: "周边学生 & NHS 医护专享",
+        en: "UCL · CSM Student & NHS Perk",
+      },
+      offerText: {
+        zh: "购任意正价主食，+£1 换购热豆奶或港式冻柠茶（原价 £4–£5）",
+        en: "£1 Soya Milk or HK Iced Lemon Tea with any full-price Jian Bing or Rice Bowl",
+      },
+      guardrail: {
+        zh: "须现场出示有效学生证/NHS工牌 · 每单限1杯 · 不与其他优惠同享",
+        en: "Valid Student/NHS ID shown at counter · Limit 1 per order",
+      },
+    },
+    offPeakHappyHour: {
+      enabled: true,
+      title: {
+        zh: "工作日错峰午后特惠（周一至周四）",
+        en: "Mon–Thu Off-Peak Happy Hour (2:30–5pm)",
+      },
+      offerText: {
+        zh: "14:30–17:00 到店：甜味可丽饼 + 饮品套餐立减 £2，或热黑芝麻糊半价 £2",
+        en: "2:30–5:00 PM: £2 OFF any Sweet Crepe + Drink pairing (or £2 Warm Black Sesame Paste)",
+      },
+      guardrail: {
+        zh: "仅限周一至周四非高峰时段到店自取，周末及饭点不适用",
+        en: "Mon–Thu 14:30–17:00 walk-in counter only; excludes weekend peaks",
+      },
+    },
+    highMarginAddOn: {
+      enabled: true,
+      title: {
+        zh: "满 £10 超值小食加价购",
+        en: "£3 Side Upgrade (£10+ Spend)",
+      },
+      offerText: {
+        zh: "单笔满 £10，+£3 加购脆煎素饺 6 只 或 五香茶叶蛋 2 枚（立省 £2）",
+        en: "Spend £10+: Add 6 Crispy Veggie Dumplings or 2 Spiced Tea Eggs for £3 (Save £2)",
+      },
+      guardrail: {
+        zh: "须随正价主食同单加购，不可单独按 £3 购买",
+        en: "Available as add-on with £10+ main order only",
+      },
+    },
+    duoShareDeal: {
+      enabled: true,
+      title: {
+        zh: "两人同行 · 好友结伴拼单礼",
+        en: "Bring a Friend · Duo Main Deal",
+      },
+      offerText: {
+        zh: "同单购买 2 份正价主食，免费赠送 £4 热豆奶 / 冻柠茶 1 杯（可 +£2 升级珍奶）",
+        en: "Buy any 2 full-price Mains together & get 1 FREE £4 Soya Milk or Lemon Tea (+£2 Boba)",
+      },
+      guardrail: {
+        zh: "限同一笔收银小票满 2 份正价主食，不拆单、不兑现",
+        en: "Two full-price mains on one receipt · Not valid on delivery apps",
+      },
+    },
+    socialCheckInBonus: {
+      enabled: true,
+      title: {
+        zh: "小红书 / Google 带图好评打卡礼",
+        en: "RedNote / Google Photo Check-In Reward",
+      },
+      offerText: {
+        zh: "现场带图分享小红书或 Google 地图真实评价：立即获赠热茶蛋 1 枚 或 集点卡额外 +1 章",
+        en: "Post a real food photo on RedNote or Google Maps: get +1 bonus Stamp OR 1 Tea Egg on the spot",
+      },
+      guardrail: {
+        zh: "每位顾客限领 1 次 · 消费满 £10 可叠加获赠额外印章",
+        en: "Limit 1 per guest · Show published post at the counter",
+      },
+    },
   },
   store: {
     nameEn: restaurant.name,

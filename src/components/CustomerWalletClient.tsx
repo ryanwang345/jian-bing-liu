@@ -33,6 +33,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useSiteContent } from "@/components/SiteContentProvider";
+import { PromoDealsBand } from "@/components/PromoDealsBand";
 import { StampCardVisual } from "@/components/StampCardVisual";
 import { COUPON_LOCAL_STORAGE_KEY } from "@/components/WelcomeCouponSection";
 import type {
@@ -2272,6 +2273,8 @@ export function CustomerWalletClient({
           </form>
         </div>
       )}
+
+      <PromoDealsBand compact />
     </div>
   );
 }

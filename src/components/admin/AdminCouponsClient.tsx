@@ -31,6 +31,8 @@ import {
 import type {
   LoyaltyStampCardConfig,
   SiteContentConfig,
+  StorePromoRuleItem,
+  StorePromotionsConfig,
   WelcomeCouponConfig,
 } from "@/data/site-content";
 import type {
@@ -268,6 +270,9 @@ export function AdminCouponsClient({
   );
   const [stampConfig, setStampConfig] = useState<LoyaltyStampCardConfig>(() =>
     structuredClone(initialSiteContent.loyaltyStampCard)
+  );
+  const [promosConfig, setPromosConfig] = useState<StorePromotionsConfig>(() =>
+    structuredClone(initialSiteContent.storePromos)
   );
   const [isSavingConfig, setIsSavingConfig] = useState(false);
 
@@ -788,6 +793,7 @@ export function AdminCouponsClient({
         ...siteContent,
         welcomeCoupon: couponConfig,
         loyaltyStampCard: stampConfig,
+        storePromos: promosConfig,
       };
       const res = await fetch("/api/admin/site-content", {
         method: "POST",
@@ -805,6 +811,7 @@ export function AdminCouponsClient({
       setSiteContent(data.content);
       setCouponConfig(structuredClone(data.content.welcomeCoupon));
       setStampConfig(structuredClone(data.content.loyaltyStampCard));
+      setPromosConfig(structuredClone(data.content.storePromos));
       setFeedback({
         type: "success",
         text: "✅ 活动规则已保存并立刻在官网生效！",
@@ -2247,10 +2254,239 @@ export function AdminCouponsClient({
               </div>
             </div>
 
+            {/* ── More Margin-Safe Store Promotions & Owner Protection Rules ── */}
+            <div className="space-y-4 border-t border-[#efefef] pt-5">
+              <div>
+                <h3 className="text-sm font-black text-[#1a1a1a] sm:text-base">
+                  更多高毛利促销方案（拉销量 + 提客单 + 护利润，可随时独立开关）
+                </h3>
+                <p className="mt-0.5 text-xs text-[#616161]">
+                  以下活动开启后会自动出现在官网「招牌菜单」顶部和顾客登录后的卡包页，关掉即刻下架。
+                </p>
+              </div>
+
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#e3e3e3] bg-[#fafafa] p-3.5">
+                <div>
+                  <p className="text-xs font-extrabold text-[#1a1a1a] sm:text-sm">
+                    在前台菜单页 & 会员页展示「到店现场福利活动」板块
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#616161]">
+                    总开关：关闭后隐藏下方所有现场促销展示（不影响已发的个人电子券与集点卡）。
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={promosConfig.bannerEnabled}
+                  onChange={(e) =>
+                    setPromosConfig({
+                      ...promosConfig,
+                      bannerEnabled: e.target.checked,
+                    })
+                  }
+                  className="h-5 w-5 shrink-0 accent-[#1a1a1a]"
+                />
+              </label>
+
+              {/* Shopkeeper Protection Iron Rules */}
+              <div className="grid gap-2.5 rounded-2xl border-2 border-[#f59e0b]/45 bg-[#fffbeb] p-4 sm:grid-cols-2">
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={promosConfig.enforceSinglePromoPerOrder}
+                    onChange={(e) =>
+                      setPromosConfig({
+                        ...promosConfig,
+                        enforceSinglePromoPerOrder: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#b8251c]"
+                  />
+                  <div className="text-xs">
+                    <p className="font-black text-[#92400e]">
+                      🛡️ 利润防线 1：每单限选 1 项，绝不叠加
+                    </p>
+                    <p className="mt-0.5 text-[#78350f]">
+                      在前台明确告知“用券就不能同时享学生/加购优惠”，防止一单反复叠减赔本。
+                    </p>
+                  </div>
+                </label>
+
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={promosConfig.walkInCounterOnly}
+                    onChange={(e) =>
+                      setPromosConfig({
+                        ...promosConfig,
+                        walkInCounterOnly: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#b8251c]"
+                  />
+                  <div className="text-xs">
+                    <p className="font-black text-[#92400e]">
+                      🛡️ 利润防线 2：仅限到店柜台（不含外卖 App）
+                    </p>
+                    <p className="mt-0.5 text-[#78350f]">
+                      把优惠留给零抽成的现场自取客，避免“外卖高抽成 + 门店倒贴折扣”双亏。
+                    </p>
+                  </div>
+                </label>
+              </div>
+
+              {/* Individual Toggleable High-Margin Promos */}
+              {(
+                [
+                  {
+                    key: "studentAndNhs",
+                    badge: "🎓 UCL / CSM 学生 & NHS 医护专享",
+                    whyItHelps:
+                      "用高毛利豆奶/冻柠茶做引流，主食一分不降价，还能抓住卡姆登周边最大客群。",
+                  },
+                  {
+                    key: "offPeakHappyHour",
+                    badge: "⏰ 工作日 14:30–17:00 闲时特惠",
+                    whyItHelps:
+                      "午晚饭点原价照卖；只用闲时优惠甜点/饮品填满下午空档，多赚纯增量。",
+                  },
+                  {
+                    key: "highMarginAddOn",
+                    badge: "🥟 满 £10 超值加价购",
+                    whyItHelps:
+                      "把单点 £11–£12 的客人顺手拉高到 £14–£15，煎饺与茶蛋加购人工几乎为零。",
+                  },
+                  {
+                    key: "duoShareDeal",
+                    badge: "🤝 两人同行拼单礼",
+                    whyItHelps:
+                      "老客带新客一单变两份主食（£22+），送 1 杯饮品成本极低却显著放大客流。",
+                  },
+                  {
+                    key: "socialCheckInBonus",
+                    badge: "⭐ 小红书 / Google 带图打卡礼",
+                    whyItHelps:
+                      "用 1 个茶蛋或集点 +1 章（非现金立减）换真实带图传播，持续带来免费新客。",
+                  },
+                ] as Array<{
+                  key: Exclude<
+                    keyof StorePromotionsConfig,
+                    | "bannerEnabled"
+                    | "enforceSinglePromoPerOrder"
+                    | "walkInCounterOnly"
+                  >;
+                  badge: string;
+                  whyItHelps: string;
+                }>
+              ).map((meta) => {
+                const rule: StorePromoRuleItem = promosConfig[meta.key];
+                const updateRule = (patch: Partial<StorePromoRuleItem>) => {
+                  setPromosConfig({
+                    ...promosConfig,
+                    [meta.key]: { ...rule, ...patch },
+                  });
+                };
+                return (
+                  <div
+                    key={meta.key}
+                    className={`rounded-2xl border p-4 transition-colors ${
+                      rule.enabled
+                        ? "border-[#86efac] bg-[#f8fff9]"
+                        : "border-[#e3e3e3] bg-[#fafafa]"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-black text-[#1a1a1a]">
+                          {meta.badge}
+                        </p>
+                        <p className="mt-0.5 text-xs font-medium text-[#616161]">
+                          💡 经营原理：{meta.whyItHelps}
+                        </p>
+                      </div>
+                      <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full border border-[#d4d4d4] bg-white px-3 py-1 text-xs font-bold">
+                        <input
+                          type="checkbox"
+                          checked={rule.enabled}
+                          onChange={(e) =>
+                            updateRule({ enabled: e.target.checked })
+                          }
+                          className="h-4 w-4 accent-[#15803d]"
+                        />
+                        <span>{rule.enabled ? "已开启" : "已关闭"}</span>
+                      </label>
+                    </div>
+
+                    <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                      <div>
+                        <span className="text-[11px] font-bold text-[#303030]">
+                          优惠规则（中文展示给顾客）
+                        </span>
+                        <input
+                          type="text"
+                          value={rule.offerText.zh}
+                          onChange={(e) =>
+                            updateRule({
+                              offerText: { ...rule.offerText, zh: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-[#c9cccf] bg-white px-2.5 py-1.5 text-xs text-[#1a1a1a]"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-bold text-[#303030]">
+                          Offer Copy (English)
+                        </span>
+                        <input
+                          type="text"
+                          value={rule.offerText.en}
+                          onChange={(e) =>
+                            updateRule({
+                              offerText: { ...rule.offerText, en: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-[#c9cccf] bg-white px-2.5 py-1.5 text-xs text-[#1a1a1a]"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-bold text-[#303030]">
+                          限制条件 / 防薅条款（中文）
+                        </span>
+                        <input
+                          type="text"
+                          value={rule.guardrail.zh}
+                          onChange={(e) =>
+                            updateRule({
+                              guardrail: { ...rule.guardrail, zh: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-[#c9cccf] bg-white px-2.5 py-1.5 text-xs text-[#1a1a1a]"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-bold text-[#303030]">
+                          Conditions (English)
+                        </span>
+                        <input
+                          type="text"
+                          value={rule.guardrail.en}
+                          onChange={(e) =>
+                            updateRule({
+                              guardrail: { ...rule.guardrail, en: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-[#c9cccf] bg-white px-2.5 py-1.5 text-xs text-[#1a1a1a]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
             <button
               type="submit"
               disabled={!writable || isSavingConfig}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#1a1a1a] px-5 py-3 text-sm font-black text-white hover:bg-[#303030] disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#1a1a1a] px-6 py-3.5 text-sm font-black text-white shadow-sm hover:bg-[#303030] disabled:opacity-50"
             >
               {isSavingConfig ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -2258,7 +2494,7 @@ export function AdminCouponsClient({
                 <Save className="h-4 w-4" />
               )}
               <Ticket className="h-4 w-4" />
-              保存活动规则
+              保存全部活动与保护规则
             </button>
           </form>
         </div>

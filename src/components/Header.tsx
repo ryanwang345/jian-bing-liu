@@ -310,8 +310,8 @@ export function Header() {
                   : "border-cinnabar/35 bg-[#fff5e4] text-cinnabar-dark hover:bg-cinnabar hover:text-parchment"
               }`}
             >
-              <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{pick("我的优惠券", "My Coupons")}</span>
+              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{pick("登录", "Login")}</span>
             </Link>
           ) : (
             <>
@@ -327,8 +327,8 @@ export function Header() {
               )}
               <Link
                 href="/my-coupons"
-                title={pick("登录我的优惠券卡包", "Sign in to My Coupons")}
-                aria-label={pick("登录我的优惠券卡包", "Sign in to My Coupons")}
+                title={pick("登录", "Login")}
+                aria-label={pick("登录", "Login")}
                 className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
                   isWalletPage
                     ? "border-cinnabar bg-cinnabar text-parchment"
@@ -365,8 +365,8 @@ export function Header() {
               href="/my-coupons"
               className="sticker-shadow inline-flex items-center gap-1 rounded-full border border-cinnabar/40 bg-[#fff5e4] px-2.5 py-1.5 text-xs font-extrabold text-cinnabar-dark transition-all active:scale-95"
             >
-              <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{pick("卡包", "Wallet")}</span>
+              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{pick("登录", "Login")}</span>
             </Link>
           ) : (
             couponEnabled && (
@@ -460,7 +460,7 @@ export function Header() {
             >
               <span className="inline-flex items-center gap-2">
                 <UserCheck className="h-4 w-4 text-cinnabar" />
-                {pick("我的优惠券卡包（登录 / 查状态）", "My Coupons Wallet")}
+                {pick("登录 / 我的卡包", "Login")}
               </span>
               {isWalletPage && (
                 <span
