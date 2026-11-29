@@ -1551,6 +1551,61 @@ export function AdminCouponsClient({
               </div>
             </div>
           )}
+
+          {/* Counter Cheat-Sheet: Active In-Store Promos so Mom can answer guests without switching tabs */}
+          {promosConfig.bannerEnabled && (
+            <div className="rounded-2xl border border-[#e6d2ae] bg-[#fbf6ec]/80 p-4 shadow-2xs sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-black text-[#1c1816]">
+                    📌 门店当前已开启的现场活动速查（顾客问起直接对照）
+                  </h2>
+                  <p className="mt-0.5 text-xs font-semibold text-[#6e6258]">
+                    {[
+                      promosConfig.enforceSinglePromoPerOrder && "每单限 1 项不叠加",
+                      promosConfig.walkInCounterOnly && "仅限柜台自取",
+                      promosConfig.subjectToAvailability && "每日现做售完即止",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "以下活动当前已对到店顾客开放"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceMode("manage")}
+                  className="rounded-xl border border-[#d6c29f] bg-white px-3 py-1.5 text-xs font-extrabold text-[#1c1816] hover:bg-[#f4ebd9]"
+                >
+                  调整活动开关 →
+                </button>
+              </div>
+
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {[
+                  promosConfig.studentAndNhs,
+                  promosConfig.offPeakHappyHour,
+                  promosConfig.highMarginAddOn,
+                  promosConfig.duoShareDeal,
+                  promosConfig.groupPreOrder,
+                  promosConfig.socialCheckInBonus,
+                ]
+                  .filter((rule) => rule.enabled)
+                  .map((rule) => (
+                    <div
+                      key={rule.title.en}
+                      className="rounded-xl border border-[#e6d2ae] bg-white px-3.5 py-2.5 text-xs"
+                    >
+                      <p className="font-black text-[#b8251c]">{rule.title.zh}</p>
+                      <p className="mt-0.5 leading-relaxed font-semibold text-[#1a1a1a]">
+                        {rule.offerText.zh}
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#6e6258]">
+                        注意：{rule.guardrail.zh}
+                      </p>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2288,7 +2343,7 @@ export function AdminCouponsClient({
               </label>
 
               {/* Shopkeeper Protection Iron Rules */}
-              <div className="grid gap-2.5 rounded-2xl border-2 border-[#f59e0b]/45 bg-[#fffbeb] p-4 sm:grid-cols-2">
+              <div className="grid gap-2.5 rounded-2xl border-2 border-[#f59e0b]/45 bg-[#fffbeb] p-4 sm:grid-cols-3">
                 <label className="flex cursor-pointer items-start gap-2.5">
                   <input
                     type="checkbox"
@@ -2303,10 +2358,10 @@ export function AdminCouponsClient({
                   />
                   <div className="text-xs">
                     <p className="font-black text-[#92400e]">
-                      🛡️ 利润防线 1：每单限选 1 项，绝不叠加
+                      🛡️ 利润防线 1：每单限选 1 项
                     </p>
                     <p className="mt-0.5 text-[#78350f]">
-                      在前台明确告知“用券就不能同时享学生/加购优惠”，防止一单反复叠减赔本。
+                      用券就不能叠享学生/加购优惠，防止一单反复叠减赔本。
                     </p>
                   </div>
                 </label>
@@ -2325,10 +2380,32 @@ export function AdminCouponsClient({
                   />
                   <div className="text-xs">
                     <p className="font-black text-[#92400e]">
-                      🛡️ 利润防线 2：仅限到店柜台（不含外卖 App）
+                      🛡️ 利润防线 2：仅限柜台自取
                     </p>
                     <p className="mt-0.5 text-[#78350f]">
-                      把优惠留给零抽成的现场自取客，避免“外卖高抽成 + 门店倒贴折扣”双亏。
+                      只给零抽成的现场自取客，避免外卖高抽成加折扣双亏。
+                    </p>
+                  </div>
+                </label>
+
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={promosConfig.subjectToAvailability}
+                    onChange={(e) =>
+                      setPromosConfig({
+                        ...promosConfig,
+                        subjectToAvailability: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#b8251c]"
+                  />
+                  <div className="text-xs">
+                    <p className="font-black text-[#92400e]">
+                      🛡️ 利润防线 3：每日现做售完即止
+                    </p>
+                    <p className="mt-0.5 text-[#78350f]">
+                      符合英国消法提示：茶叶蛋/卤肉/豆奶当批售完即可暂停，不兜底赔礼。
                     </p>
                   </div>
                 </label>
@@ -2339,33 +2416,39 @@ export function AdminCouponsClient({
                 [
                   {
                     key: "studentAndNhs",
-                    badge: "🎓 UCL / CSM 学生 & NHS 医护专享",
+                    badge: "🎓 学生证 & Blue Light / NHS 医护专享",
                     whyItHelps:
-                      "用高毛利豆奶/冻柠茶做引流，主食一分不降价，还能抓住卡姆登周边最大客群。",
+                      "英国本地最认可 Blue Light Card（医护/警消）与学生证，用高毛利饮品换购引流，主食一分不降。",
                   },
                   {
                     key: "offPeakHappyHour",
-                    badge: "⏰ 工作日 14:30–17:00 闲时特惠",
+                    badge: "☕ 周一至周四 14:30–17:00 午后茶歇",
                     whyItHelps:
-                      "午晚饭点原价照卖；只用闲时优惠甜点/饮品填满下午空档，多赚纯增量。",
+                      "英国用 Afternoon Treat 比酒类 Happy Hour 更地道；饭点原价照卖，只填充下午闲时厨房产能。",
                   },
                   {
                     key: "highMarginAddOn",
-                    badge: "🥟 满 £10 超值加价购",
+                    badge: "🥟 满 £10 超值热食加价购",
                     whyItHelps:
                       "把单点 £11–£12 的客人顺手拉高到 £14–£15，煎饺与茶蛋加购人工几乎为零。",
                   },
                   {
                     key: "duoShareDeal",
-                    badge: "🤝 两人同行拼单礼",
+                    badge: "🤝 两人同行拼单礼（Order Together）",
                     whyItHelps:
-                      "老客带新客一单变两份主食（£22+），送 1 杯饮品成本极低却显著放大客流。",
+                      "老客带新客一单变两份主食（£22+），送 1 杯成本约 £0.6 的饮品，大幅拉升客单价。",
+                  },
+                  {
+                    key: "groupPreOrder",
+                    badge: "👥 宿舍 / 办公室 4 份起团购自取礼",
+                    whyItHelps:
+                      "撬动 UCL 社团/办公室集体自取大单（£50+），比在配送平台被抽 30% 佣金划算得多。",
                   },
                   {
                     key: "socialCheckInBonus",
-                    badge: "⭐ 小红书 / Google 带图打卡礼",
+                    badge: "📸 IG / 小红书 / TikTok 实拍打卡礼",
                     whyItHelps:
-                      "用 1 个茶蛋或集点 +1 章（非现金立减）换真实带图传播，持续带来免费新客。",
+                      "严守英国新《DMCC Act》及 Google 政策：不换购 Google 好评，仅鼓励社交实拍 @jian_bing_liu，安全无违规风险。",
                   },
                 ] as Array<{
                   key: Exclude<
@@ -2373,6 +2456,7 @@ export function AdminCouponsClient({
                     | "bannerEnabled"
                     | "enforceSinglePromoPerOrder"
                     | "walkInCounterOnly"
+                    | "subjectToAvailability"
                   >;
                   badge: string;
                   whyItHelps: string;

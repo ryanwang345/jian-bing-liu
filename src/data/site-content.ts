@@ -120,10 +120,13 @@ export interface StorePromotionsConfig {
   enforceSinglePromoPerOrder: boolean;
   /** Protection: Valid on walk-in counter orders only (excluded from delivery apps) */
   walkInCounterOnly: boolean;
+  /** Protection: Freshly made daily batches — valid while daily stock lasts */
+  subjectToAvailability: boolean;
   studentAndNhs: StorePromoRuleItem;
   offPeakHappyHour: StorePromoRuleItem;
   highMarginAddOn: StorePromoRuleItem;
   duoShareDeal: StorePromoRuleItem;
+  groupPreOrder: StorePromoRuleItem;
   socialCheckInBonus: StorePromoRuleItem;
 }
 
@@ -377,79 +380,95 @@ export const defaultSiteContent: SiteContentConfig = {
     bannerEnabled: true,
     enforceSinglePromoPerOrder: true,
     walkInCounterOnly: true,
+    subjectToAvailability: true,
     studentAndNhs: {
       enabled: true,
       title: {
-        zh: "周边学生 & NHS 医护专享",
-        en: "UCL · CSM Student & NHS Perk",
+        zh: "学生证 & Blue Light / NHS 医护专享",
+        en: "Student & Blue Light / NHS Drink Upgrade",
       },
       offerText: {
-        zh: "购任意正价主食，+£1 换购热豆奶或港式冻柠茶（原价 £4–£5）",
-        en: "£1 Soya Milk or HK Iced Lemon Tea with any full-price Jian Bing or Rice Bowl",
+        zh: "购任意正价煎饼或卤肉饭，+£1 换购热豆奶或港式冻柠茶（立省高达 £4）",
+        en: "+£1 Soya Milk or HK Iced Lemon Tea with any full-price Jian Bing or Rice Bowl",
       },
       guardrail: {
-        zh: "须现场出示有效学生证/NHS工牌 · 每单限1杯 · 不与其他优惠同享",
-        en: "Valid Student/NHS ID shown at counter · Limit 1 per order",
+        zh: "须现场出示有效学生证 / Blue Light / NHS 工牌 · 每单限 1 杯 · 不叠加其他优惠",
+        en: "Show valid Student / Blue Light / NHS ID at counter · Limit 1 per order",
       },
     },
     offPeakHappyHour: {
       enabled: true,
       title: {
-        zh: "工作日错峰午后特惠（周一至周四）",
-        en: "Mon–Thu Off-Peak Happy Hour (2:30–5pm)",
+        zh: "周一至周四 错峰午后茶歇（Afternoon Treat）",
+        en: "Mon–Thu Afternoon Treat (2:30–5pm)",
       },
       offerText: {
-        zh: "14:30–17:00 到店：甜味可丽饼 + 饮品套餐立减 £2，或热黑芝麻糊半价 £2",
+        zh: "14:30–17:00 到店自取：甜味可丽饼 + 饮品套餐立减 £2，或热黑芝麻糊特惠 £2",
         en: "2:30–5:00 PM: £2 OFF any Sweet Crepe + Drink pairing (or £2 Warm Black Sesame Paste)",
       },
       guardrail: {
-        zh: "仅限周一至周四非高峰时段到店自取，周末及饭点不适用",
-        en: "Mon–Thu 14:30–17:00 walk-in counter only; excludes weekend peaks",
+        zh: "仅限周一至周四 14:30–17:00 到店自取 · 周五及周末午市高峰不适用",
+        en: "Mon–Thu 14:30–17:00 walk-in collection only · Excludes Fri–Sun",
       },
     },
     highMarginAddOn: {
       enabled: true,
       title: {
-        zh: "满 £10 超值小食加价购",
+        zh: "单笔满 £10 超值热食加价购",
         en: "£3 Side Upgrade (£10+ Spend)",
       },
       offerText: {
-        zh: "单笔满 £10，+£3 加购脆煎素饺 6 只 或 五香茶叶蛋 2 枚（立省 £2）",
+        zh: "主食消费满 £10，+£3 加购脆煎素饺 6 只 或 五香茶叶蛋 2 枚（立省 £2）",
         en: "Spend £10+: Add 6 Crispy Veggie Dumplings or 2 Spiced Tea Eggs for £3 (Save £2)",
       },
       guardrail: {
-        zh: "须随正价主食同单加购，不可单独按 £3 购买",
-        en: "Available as add-on with £10+ main order only",
+        zh: "须与 £10+ 正价主食同单加购 · 不可单独按 £3 点单",
+        en: "Available as add-on with £10+ full-price order only",
       },
     },
     duoShareDeal: {
       enabled: true,
       title: {
         zh: "两人同行 · 好友结伴拼单礼",
-        en: "Bring a Friend · Duo Main Deal",
+        en: "Order Together · Duo Main Perk",
       },
       offerText: {
-        zh: "同单购买 2 份正价主食，免费赠送 £4 热豆奶 / 冻柠茶 1 杯（可 +£2 升级珍奶）",
-        en: "Buy any 2 full-price Mains together & get 1 FREE £4 Soya Milk or Lemon Tea (+£2 Boba)",
+        zh: "同单购买 2 份正价主食，免费赠送 £4 热豆奶 / 柠檬茶 1 杯（可 +£2 升级珍奶）",
+        en: "Order any 2 full-price Mains together & get 1 FREE £4 Soya Milk or Lemon Tea (+£2 Boba)",
       },
       guardrail: {
-        zh: "限同一笔收银小票满 2 份正价主食，不拆单、不兑现",
-        en: "Two full-price mains on one receipt · Not valid on delivery apps",
+        zh: "限同一笔收银小票满 2 份正价主食 · 不拆单、外卖平台不参与",
+        en: "Two full-price mains on one counter receipt · Walk-in only",
+      },
+    },
+    groupPreOrder: {
+      enabled: true,
+      title: {
+        zh: "校园宿舍 / 办公室 4 份起团购自取礼",
+        en: "Group Pickup (4+ Mains)",
+      },
+      offerText: {
+        zh: "同单满 4 份正价主食，免费赠送 6 只脆煎素饺 + 1 份五香茶叶蛋（适合午休/社团拼单）",
+        en: "Order 4+ full-price Mains together & get FREE 6 Crispy Dumplings + 1 Tea Egg to share",
+      },
+      guardrail: {
+        zh: "建议提前电话或短信订餐、同一人整单到店结账自取 · 不与其他优惠叠加",
+        en: "One receipt for 4+ mains · Call ahead for faster counter pickup",
       },
     },
     socialCheckInBonus: {
       enabled: true,
       title: {
-        zh: "小红书 / Google 带图好评打卡礼",
-        en: "RedNote / Google Photo Check-In Reward",
+        zh: "IG / 小红书 / TikTok 实拍打卡礼",
+        en: "Instagram / RedNote / TikTok Story Check-In",
       },
       offerText: {
-        zh: "现场带图分享小红书或 Google 地图真实评价：立即获赠热茶蛋 1 枚 或 集点卡额外 +1 章",
-        en: "Post a real food photo on RedNote or Google Maps: get +1 bonus Stamp OR 1 Tea Egg on the spot",
+        zh: "现场发布餐品实拍动态并 @jian_bing_liu：当场赠五香茶叶蛋 1 枚 或 集点卡额外 +1 章",
+        en: "Share a food Story or post tagging @jian_bing_liu: get 1 FREE Tea Egg OR +1 bonus Stamp",
       },
       guardrail: {
-        zh: "每位顾客限领 1 次 · 消费满 £10 可叠加获赠额外印章",
-        en: "Limit 1 per guest · Show published post at the counter",
+        zh: "每位顾客每天限领 1 次 · 消费满 £10 可选集点额外 +1 章",
+        en: "Limit 1 per guest per day · Show live post or Story at counter",
       },
     },
   },

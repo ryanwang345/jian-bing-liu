@@ -3,9 +3,10 @@
 import {
   Clock,
   GraduationCap,
+  Share2,
   ShieldCheck,
+  ShoppingBag,
   Sparkles,
-  Star,
   Users,
   Utensils,
 } from "lucide-react";
@@ -27,35 +28,55 @@ export function PromoDealsBand({ compact = false }: PromoDealsBandProps) {
       key: "student",
       data: storePromos.studentAndNhs,
       icon: GraduationCap,
-      badge: pick("学生 / NHS 专享", "Student & NHS"),
+      badge: pick("学生 / NHS / Blue Light", "Student & Blue Light"),
     },
     {
       key: "offpeak",
       data: storePromos.offPeakHappyHour,
       icon: Clock,
-      badge: pick("工作日闲时", "Off-Peak Deal"),
+      badge: pick("工作日午后错峰", "Afternoon Treat"),
     },
     {
       key: "addon",
       data: storePromos.highMarginAddOn,
       icon: Utensils,
-      badge: pick("超值加购", "Combo Add-On"),
+      badge: pick("超值加价购", "£3 Side Upgrade"),
     },
     {
       key: "duo",
       data: storePromos.duoShareDeal,
       icon: Users,
-      badge: pick("结伴拼单", "Duo Share"),
+      badge: pick("好友结伴拼单", "Order Together"),
+    },
+    {
+      key: "group",
+      data: storePromos.groupPreOrder,
+      icon: ShoppingBag,
+      badge: pick("4 份起团购自取", "Group Pickup (4+)"),
     },
     {
       key: "checkin",
       data: storePromos.socialCheckInBonus,
-      icon: Star,
-      badge: pick("打卡加章", "Photo Check-In"),
+      icon: Share2,
+      badge: pick("社媒打卡礼", "Social Tag Perk"),
     },
   ].filter((item) => item.data?.enabled);
 
   if (cards.length === 0) return null;
+
+  const protectionTerms = [
+    storePromos.walkInCounterOnly
+      ? pick("仅限到店柜台自取", "Walk-in collection only")
+      : null,
+    storePromos.enforceSinglePromoPerOrder
+      ? pick("每单限享 1 项不叠加", "1 offer per order")
+      : null,
+    storePromos.subjectToAvailability
+      ? pick("每日现做售完即止", "While daily batches last")
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <section
@@ -77,28 +98,17 @@ export function PromoDealsBand({ compact = false }: PromoDealsBandProps) {
             </h2>
             <p className="text-xs text-ink-soft">
               {pick(
-                "柜台现做点餐即可向店员出示或口头说明参与",
-                "Ask our staff at the counter when ordering in person"
+                "柜台现做点餐即可向店员出示或说明参与",
+                "Ask at the counter when ordering in person"
               )}
             </p>
           </div>
         </div>
 
-        {(storePromos.enforceSinglePromoPerOrder || storePromos.walkInCounterOnly) && (
+        {protectionTerms && (
           <div className="inline-flex items-center gap-1.5 rounded-full border border-cinnabar/25 bg-white px-3 py-1 text-[11px] font-bold text-cinnabar-dark">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              {[
-                storePromos.walkInCounterOnly
-                  ? pick("仅限到店柜台", "Walk-in only")
-                  : null,
-                storePromos.enforceSinglePromoPerOrder
-                  ? pick("每单限选 1 项不叠加", "1 offer per order")
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
+            <span>{protectionTerms}</span>
           </div>
         )}
       </div>
