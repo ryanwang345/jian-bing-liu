@@ -367,7 +367,7 @@ export function MenuBrowser({
                             </span>
                           ) : (
                             <span className="inline-block rounded-lg border border-dashed border-cinnabar/40 bg-cinnabar/5 px-2.5 py-1 text-xs font-semibold text-cinnabar-dark">
-                              {pick("价格以店内为准", "Price TBC")}
+                              {pick("价格以店内为准", "Ask in store")}
                             </span>
                           )}
                           {item.variants && item.variants.length > 1 ? (

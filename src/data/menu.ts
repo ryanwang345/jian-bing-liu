@@ -643,7 +643,7 @@ export const menuCategories: MenuCategory[] = [
         name: { en: "Spring Onion Flatbread", zh: "葱油饼" },
         chineseName: "葱油饼",
         description: {
-          en: "Flaky, layered pan-fried scallion pancake cooked crisp and fragrant to order.",
+          en: "Flaky, layered pan-fried spring onion pancake cooked crisp and fragrant to order.",
           zh: "层层起酥、外焦里软的老式葱油饼，刚出锅满嘴葱香。",
         },
         price: "£2.50",

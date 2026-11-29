@@ -74,6 +74,22 @@ export function Footer() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <Link
+                  href="/privacy"
+                  className="text-parchment/80 transition-colors hover:text-accent-bright"
+                >
+                  {pick("隐私与 Cookie 声明", "Privacy & Cookies")}
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/terms"
+                  className="text-parchment/80 transition-colors hover:text-accent-bright"
+                >
+                  {pick("条款、活动与过敏原", "Terms & Allergens")}
+                </Link>
+              </li>
               {store.orderOnlineUrl && (
                 <li>
                   <a
@@ -192,6 +208,24 @@ export function Footer() {
             )}
             {" · "}
             {store.street}, {store.postalCode}
+            <span aria-hidden="true" className="text-white/35">
+              {" · "}
+            </span>
+            <Link
+              href="/privacy"
+              className="rounded py-1 text-[#C5BFB6] underline-offset-2 transition-colors hover:text-white hover:underline"
+            >
+              {pick("隐私声明", "Privacy")}
+            </Link>
+            <span aria-hidden="true" className="text-white/35">
+              {" · "}
+            </span>
+            <Link
+              href="/terms"
+              className="rounded py-1 text-[#C5BFB6] underline-offset-2 transition-colors hover:text-white hover:underline"
+            >
+              {pick("过敏原与条款", "Terms & Allergens")}
+            </Link>
             <span aria-hidden="true" className="text-white/35">
               {" · "}
             </span>

@@ -112,10 +112,17 @@ export function MenuView({
               <p>
                 {t(menuCopy.pricingNote)}{" "}
                 <Link
+                  href="/terms"
+                  className="font-semibold text-cinnabar underline underline-offset-4 hover:text-cinnabar-dark"
+                >
+                  {pick("查看完整过敏原与消费条款 →", "Full Allergen & Consumer Terms →")}
+                </Link>
+                {" · "}
+                <Link
                   href="/visit-us"
                   className="font-semibold text-ink underline underline-offset-4 hover:text-cinnabar"
                 >
-                  {pick("查看门店地址与营业时间 →", "See address & opening hours →")}
+                  {pick("门店地址与营业时间 →", "Address & hours →")}
                 </Link>
               </p>
             </div>

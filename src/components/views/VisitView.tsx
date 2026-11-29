@@ -300,12 +300,20 @@ export function VisitView() {
                       : `${restaurant.priceRange} per person`}
                   </strong>
                 </span>
-                <Link
-                  href="/menu"
-                  className="font-semibold text-cinnabar underline underline-offset-4 hover:text-cinnabar-dark"
-                >
-                  {pick("查看完整菜单与价格 →", "See full menu & prices →")}
-                </Link>
+                <div className="flex flex-wrap items-center gap-4">
+                  <Link
+                    href="/terms"
+                    className="font-semibold text-ink-muted underline underline-offset-4 hover:text-cinnabar"
+                  >
+                    {pick("过敏原与条款", "Allergens & Terms")}
+                  </Link>
+                  <Link
+                    href="/menu"
+                    className="font-semibold text-cinnabar underline underline-offset-4 hover:text-cinnabar-dark"
+                  >
+                    {pick("查看完整菜单与价格 →", "See full menu & prices →")}
+                  </Link>
+                </div>
               </div>
             </div>
 

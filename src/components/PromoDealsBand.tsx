@@ -94,11 +94,11 @@ export function PromoDealsBand({ compact = false }: PromoDealsBandProps) {
           </span>
           <div>
             <h2 className="font-display text-lg font-bold text-ink sm:text-xl">
-              {pick("124 Camden 门店现场福利活动", "Camden Counter Special Offers")}
+              {pick("卡姆登门店专享福利", "Camden Counter Special Offers")}
             </h2>
             <p className="text-xs text-ink-soft">
               {pick(
-                "柜台现做点餐即可向店员出示或说明参与",
+                "到店柜台点餐时向店员出示或说明即可享用",
                 "Ask at the counter when ordering in person"
               )}
             </p>

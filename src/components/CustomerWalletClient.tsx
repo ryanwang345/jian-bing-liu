@@ -139,7 +139,7 @@ export function CustomerWalletClient({
   initialGoogleOAuthAvailable,
   initialAuthErrorCode = null,
 }: CustomerWalletClientProps) {
-  const { isZh, pick } = useLocale();
+  const { isZh, zhText, pick } = useLocale();
   const { store, welcomeCoupon, loyaltyStampCard } = useSiteContent();
 
   const [wallet, setWallet] = useState<CustomerWalletSnapshot | null>(
@@ -171,7 +171,9 @@ export function CustomerWalletClient({
 
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(() =>
-    getAuthErrorMessage(initialAuthErrorCode, (zh, en) => (isZh ? zh : en))
+    getAuthErrorMessage(initialAuthErrorCode, (zh, en) =>
+      isZh ? zhText(zh) : en
+    )
   );
 
   // Live QR & clock states
@@ -435,7 +437,7 @@ export function CustomerWalletClient({
       if (!res.ok || !data.ok || !data.wallet) {
         setAuthError(
           isZh
-            ? data.messageZh || "登录失败，请检查用户名/邮箱与密码。"
+            ? zhText(data.messageZh || "登录失败，请检查用户名/邮箱与密码。")
             : data.messageEn || "Sign-in failed. Please check your credentials."
         );
         return;
@@ -487,7 +489,7 @@ export function CustomerWalletClient({
       if (!res.ok || !data.ok || !data.wallet) {
         setAuthError(
           isZh
-            ? data.messageZh || "注册失败，请检查输入信息。"
+            ? zhText(data.messageZh || "注册失败，请检查输入信息。")
             : data.messageEn || "Could not create account."
         );
         return;
@@ -542,7 +544,7 @@ export function CustomerWalletClient({
       if (!optRes.ok || !optData.ok || !optData.options) {
         setAuthError(
           isZh
-            ? optData.messageZh || "初始化 Passkey 登录失败。"
+            ? zhText(optData.messageZh || "初始化 Passkey 登录失败。")
             : optData.messageEn || "Could not start Passkey sign-in."
         );
         return;
@@ -593,7 +595,7 @@ export function CustomerWalletClient({
       if (!verifyRes.ok || !verifyData.ok || !verifyData.wallet) {
         setAuthError(
           isZh
-            ? verifyData.messageZh || "Passkey 登录校验失败。"
+            ? zhText(verifyData.messageZh || "Passkey 登录校验失败。")
             : verifyData.messageEn || "Passkey verification failed."
         );
         return;
@@ -684,7 +686,7 @@ export function CustomerWalletClient({
 
       if (!optRes.ok || !optData.ok || !optData.options) {
         const msg = isZh
-          ? optData.messageZh || "创建 Passkey 初始化失败。"
+          ? zhText(optData.messageZh || "创建 Passkey 初始化失败。")
           : optData.messageEn || "Could not start Passkey setup.";
         if (fromSettings) setSettingsMsg({ type: "error", text: msg });
         else setAuthError(msg);
@@ -758,7 +760,7 @@ export function CustomerWalletClient({
 
       if (!verifyRes.ok || !verifyData.ok || !verifyData.wallet) {
         const msg = isZh
-          ? verifyData.messageZh || "Passkey 保存失败。"
+          ? zhText(verifyData.messageZh || "Passkey 保存失败。")
           : verifyData.messageEn || "Failed to save Passkey.";
         if (fromSettings) setSettingsMsg({ type: "error", text: msg });
         else setAuthError(msg);
@@ -812,7 +814,7 @@ export function CustomerWalletClient({
         setSettingsMsg({
           type: "error",
           text: isZh
-            ? data.messageZh || "移除失败。"
+            ? zhText(data.messageZh || "移除失败。")
             : data.messageEn || "Could not remove Passkey.",
         });
         return;
@@ -866,7 +868,7 @@ export function CustomerWalletClient({
         setSettingsMsg({
           type: "error",
           text: isZh
-            ? data.messageZh || "暂时无法领取新客优惠券，请稍后再试。"
+            ? zhText(data.messageZh || "暂时无法领取新客优惠券，请稍后再试。")
             : data.messageEn || "Could not claim welcome voucher.",
         });
         return;
@@ -914,7 +916,7 @@ export function CustomerWalletClient({
         setSettingsMsg({
           type: "error",
           text: isZh
-            ? data.messageZh || "保存失败"
+            ? zhText(data.messageZh || "保存失败")
             : data.messageEn || "Could not save settings",
         });
         return;
@@ -1447,6 +1449,27 @@ export function CustomerWalletClient({
                 </button>
               </form>
             )}
+
+            <p className="mt-4 border-t border-kraft-deep/60 pt-3 text-center text-[11px] leading-relaxed text-ink-soft">
+              {pick(
+                "本站仅使用保障账号登录与集点进度所必需的功能性 Cookie，详见 ",
+                "Strictly necessary session cookies only. Read our "
+              )}
+              <Link
+                href="/privacy"
+                className="font-semibold text-ink underline underline-offset-2 hover:text-cinnabar"
+              >
+                {pick("《隐私政策》", "Privacy & Cookie Notice")}
+              </Link>
+              {pick(" 与 ", " and ")}
+              <Link
+                href="/terms"
+                className="font-semibold text-ink underline underline-offset-2 hover:text-cinnabar"
+              >
+                {pick("《条款与过敏原声明》", "Terms & Allergens")}
+              </Link>
+              {pick("。", ".")}
+            </p>
           </div>
         </div>
       </div>
@@ -1801,10 +1824,12 @@ export function CustomerWalletClient({
                         </span>
                       </div>
                       <p className="mt-2 font-display text-lg font-extrabold text-cinnabar">
-                        {isZh ? coupon.discountLabelZh : coupon.discountLabelEn}
+                        {isZh
+                          ? zhText(coupon.discountLabelZh)
+                          : coupon.discountLabelEn}
                       </p>
                       <p className="mt-0.5 text-xs font-semibold text-ink">
-                        {isZh ? coupon.offerTitleZh : coupon.offerTitleEn}
+                        {isZh ? zhText(coupon.offerTitleZh) : coupon.offerTitleEn}
                       </p>
                       <div className="mt-2.5 flex items-center justify-between border-t border-dashed border-kraft-deep pt-2 text-[11px] text-ink-soft">
                         <span className="font-mono font-bold text-ink">
@@ -1841,12 +1866,12 @@ export function CustomerWalletClient({
 
                     <h2 className="mt-3 font-display text-2xl font-extrabold text-cinnabar sm:text-3xl">
                       {isZh
-                        ? focusedActiveCoupon.discountLabelZh
+                        ? zhText(focusedActiveCoupon.discountLabelZh)
                         : focusedActiveCoupon.discountLabelEn}
                     </h2>
                     <p className="mt-1 text-xs font-medium text-ink-soft sm:text-sm">
                       {isZh
-                        ? focusedActiveCoupon.offerTitleZh
+                        ? zhText(focusedActiveCoupon.offerTitleZh)
                         : focusedActiveCoupon.offerTitleEn}
                     </p>
 
@@ -1960,8 +1985,11 @@ export function CustomerWalletClient({
                     </span>
                   </div>
                   <p className="mt-1.5 text-base font-bold text-ink">
-                    {isZh ? coupon.discountLabelZh : coupon.discountLabelEn} ·{" "}
-                    {isZh ? coupon.offerTitleZh : coupon.offerTitleEn}
+                    {isZh
+                      ? zhText(coupon.discountLabelZh)
+                      : coupon.discountLabelEn}{" "}
+                    ·{" "}
+                    {isZh ? zhText(coupon.offerTitleZh) : coupon.offerTitleEn}
                   </p>
                   <p className="mt-1 text-xs text-ink-soft">
                     {pick(
@@ -2002,8 +2030,11 @@ export function CustomerWalletClient({
                     </span>
                   </div>
                   <p className="mt-1.5 text-base font-bold text-ink">
-                    {isZh ? coupon.discountLabelZh : coupon.discountLabelEn} ·{" "}
-                    {isZh ? coupon.offerTitleZh : coupon.offerTitleEn}
+                    {isZh
+                      ? zhText(coupon.discountLabelZh)
+                      : coupon.discountLabelEn}{" "}
+                    ·{" "}
+                    {isZh ? zhText(coupon.offerTitleZh) : coupon.offerTitleEn}
                   </p>
                   <p className="mt-1 text-xs text-ink-soft">
                     {pick(
@@ -2270,6 +2301,20 @@ export function CustomerWalletClient({
               {savingProfile && <Loader2 className="h-4 w-4 animate-spin" />}
               {pick("保存设置", "Save Settings")}
             </button>
+
+            <p className="border-t border-kraft-deep/60 pt-3 text-[11px] leading-relaxed text-ink-soft">
+              {pick(
+                `隐私与退订说明（UK GDPR）：取消上方勾选并点击「保存设置」即可立即退订优惠邮件；如需注销卡包账号并彻底删除资料，请致电 ${store.phoneDisplay} 或亲临 ${store.street} 联系店主。详见 `,
+                `UK GDPR rights: untick & save above to unsubscribe immediately; call ${store.phoneDisplay} to request full account erasure. Read our `
+              )}
+              <Link
+                href="/privacy"
+                className="font-semibold text-cinnabar underline underline-offset-2"
+              >
+                {pick("《隐私声明》", "Privacy Notice")}
+              </Link>
+              {pick("。", ".")}
+            </p>
           </form>
         </div>
       )}

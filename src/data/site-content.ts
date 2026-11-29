@@ -392,7 +392,7 @@ export const defaultSiteContent: SiteContentConfig = {
         en: "+£1 Soya Milk or HK Iced Lemon Tea with any full-price Jian Bing or Rice Bowl",
       },
       guardrail: {
-        zh: "须现场出示有效学生证 / Blue Light / NHS 工牌 · 每单限 1 杯 · 不叠加其他优惠",
+        zh: "须现场出示有效学生证 / Blue Light / NHS 工牌 · 每单限 1 杯 · 不与其他优惠同享",
         en: "Show valid Student / Blue Light / NHS ID at counter · Limit 1 per order",
       },
     },
@@ -407,37 +407,37 @@ export const defaultSiteContent: SiteContentConfig = {
         en: "2:30–5:00 PM: £2 OFF any Sweet Crepe + Drink pairing (or £2 Warm Black Sesame Paste)",
       },
       guardrail: {
-        zh: "仅限周一至周四 14:30–17:00 到店自取 · 周五及周末午市高峰不适用",
+        zh: "仅限周一至周四 14:30–17:00 到店自取 · 周五及周末繁忙时段不适用",
         en: "Mon–Thu 14:30–17:00 walk-in collection only · Excludes Fri–Sun",
       },
     },
     highMarginAddOn: {
       enabled: true,
       title: {
-        zh: "单笔满 £10 超值热食加价购",
+        zh: "单笔满 £10 超值热食加购",
         en: "£3 Side Upgrade (£10+ Spend)",
       },
       offerText: {
-        zh: "主食消费满 £10，+£3 加购脆煎素饺 6 只 或 五香茶叶蛋 2 枚（立省 £2）",
+        zh: "消费满 £10，+£3 可加购脆煎素饺 6 只 或 五香茶叶蛋 2 枚（立省 £2）",
         en: "Spend £10+: Add 6 Crispy Veggie Dumplings or 2 Spiced Tea Eggs for £3 (Save £2)",
       },
       guardrail: {
-        zh: "须与 £10+ 正价主食同单加购 · 不可单独按 £3 点单",
+        zh: "须随 £10+ 正价主食同单加购 · 恕不单独按 £3 点单",
         en: "Available as add-on with £10+ full-price order only",
       },
     },
     duoShareDeal: {
       enabled: true,
       title: {
-        zh: "两人同行 · 好友结伴拼单礼",
+        zh: "两人同行 · 结伴拼单礼",
         en: "Order Together · Duo Main Perk",
       },
       offerText: {
-        zh: "同单购买 2 份正价主食，免费赠送 £4 热豆奶 / 柠檬茶 1 杯（可 +£2 升级珍奶）",
+        zh: "同单购买 2 份正价主食，免费赠送 £4 热豆奶或冻柠茶 1 杯（加 £2 可升级珍珠奶茶）",
         en: "Order any 2 full-price Mains together & get 1 FREE £4 Soya Milk or Lemon Tea (+£2 Boba)",
       },
       guardrail: {
-        zh: "限同一笔收银小票满 2 份正价主食 · 不拆单、外卖平台不参与",
+        zh: "限同一笔收银小票满 2 份正价主食 · 不拆单 · 外卖平台不参与",
         en: "Two full-price mains on one counter receipt · Walk-in only",
       },
     },
@@ -448,11 +448,11 @@ export const defaultSiteContent: SiteContentConfig = {
         en: "Group Pickup (4+ Mains)",
       },
       offerText: {
-        zh: "同单满 4 份正价主食，免费赠送 6 只脆煎素饺 + 1 份五香茶叶蛋（适合午休/社团拼单）",
+        zh: "同单满 4 份正价主食，免费赠送 6 只脆煎素饺 + 1 份五香茶叶蛋（最适合午休或社团拼单）",
         en: "Order 4+ full-price Mains together & get FREE 6 Crispy Dumplings + 1 Tea Egg to share",
       },
       guardrail: {
-        zh: "建议提前电话或短信订餐、同一人整单到店结账自取 · 不与其他优惠叠加",
+        zh: "建议提前致电或留言备餐，由同一人整单到店结账自取 · 不与其他优惠同享",
         en: "One receipt for 4+ mains · Call ahead for faster counter pickup",
       },
     },
@@ -463,11 +463,11 @@ export const defaultSiteContent: SiteContentConfig = {
         en: "Instagram / RedNote / TikTok Story Check-In",
       },
       offerText: {
-        zh: "现场发布餐品实拍动态并 @jian_bing_liu：当场赠五香茶叶蛋 1 枚 或 集点卡额外 +1 章",
+        zh: "现场发布餐品实拍动态并 @jian_bing_liu：当场赠五香茶叶蛋 1 枚，或集点卡额外 +1 章",
         en: "Share a food Story or post tagging @jian_bing_liu: get 1 FREE Tea Egg OR +1 bonus Stamp",
       },
       guardrail: {
-        zh: "每位顾客每天限领 1 次 · 消费满 £10 可选集点额外 +1 章",
+        zh: "每人每天限领 1 次 · 消费满 £10 可选集点额外 +1 章",
         en: "Limit 1 per guest per day · Show live post or Story at counter",
       },
     },
@@ -992,12 +992,12 @@ export const defaultSiteContent: SiteContentConfig = {
         en: "Our Beef & Chicken Jian Bing crepes, Halal Beef Roujiamo, Beef Stuffed Bun, pan-fried beef dumplings, and beef wontons are made with Halal meat, alongside vegetarian crepes, veggie dumplings, and vegan spring rolls & drinks.",
       },
       allergenNote: {
-        zh: "本店厨房日常使用小麦/麸质、鸡蛋、芝麻、大豆、乳制品、甲壳类（鲜虾馄饨、芝麻虾多士）及坚果（榛子巧克力酱、开心果）。如您对任何食材过敏，请在下单前致电或在点单时告知店员。",
-        en: "Our kitchen handles wheat/gluten, eggs, sesame, soy, dairy, crustaceans (prawn wontons & prawn toast), and nuts (Nutella & pistachio). Please call or speak with our team before ordering if you have any food allergy.",
+        zh: "过敏原与共厨提示（UK FSA）：本店厨房日常使用含麸质小麦、鸡蛋、芝麻、大豆、奶类及乳制品、甲壳类（鲜虾馄饨、芝麻虾多士）与树坚果（榛子酱 Nutella、开心果）；部分调味亦可能含有微量花生、芥末、芹菜、软体动物或亚硫酸盐。由于铁板、煎锅及备餐台面日常共用（同厨制作清真牛鸡与烤鸭、猪肉等菜品），虽注重分区分放，仍无法保证任何餐品 100% 不含微量过敏原残留。如有食物过敏或严格忌口要求，请在下单前致电或告知店员。",
+        en: "UK FSA Allergen & Shared Kitchen Notice: Our kitchen handles cereals containing gluten (wheat), eggs, sesame, soya, milk/dairy, crustaceans (prawn wontons & prawn toast), and tree nuts (hazelnut spread & pistachio), and ingredients may carry traces of peanuts, mustard, celery, molluscs, or sulphites. Because dishes — including Halal meats, roast duck, pork, and vegan items — are freshly cooked in a compact shared kitchen, we cannot guarantee any dish is 100% free from cross-contamination. Please call or tell our counter staff before ordering if you have an allergy.",
       },
       pricingNote: {
-        zh: "本页所有菜品与售价均与后台数据库实时同步，支持线上外卖下单或到店自取。",
-        en: "All dishes and prices are synced live from our Camden Road counter menu. Available for takeaway collection and online delivery.",
+        zh: "本页门店自取价格均以英镑（£ GBP）标示并已含适用增值税（VAT），无任何隐形费用；若经饭团外卖等第三方平台下单，定价及配送费以对应平台为准。",
+        en: "All counter collection prices are shown in Pounds Sterling (£ GBP), inclusive of VAT where applicable. Third-party delivery apps (such as Fantuan) set their own platform prices and delivery fees.",
       },
     },
     story: {

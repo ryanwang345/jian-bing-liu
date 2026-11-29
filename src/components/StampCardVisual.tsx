@@ -50,7 +50,7 @@ export function StampCardVisual({
   stampCard,
   stampLogs = [],
 }: StampCardVisualProps) {
-  const { isZh, pick } = useLocale();
+  const { isZh, zhText, pick } = useLocale();
   const { loyaltyStampCard } = useSiteContent();
   const [stampQrUrl, setStampQrUrl] = useState<string | null>(null);
   const [copiedCardCode, setCopiedCardCode] = useState(false);
@@ -174,7 +174,7 @@ export function StampCardVisual({
               )}
               <strong className="text-cinnabar">
                 {isZh
-                  ? nextMilestone.discountLabelZh
+                  ? zhText(nextMilestone.discountLabelZh)
                   : nextMilestone.discountLabelEn}
               </strong>
             </span>
@@ -215,7 +215,7 @@ export function StampCardVisual({
                         </span>
                         <span className="mt-1 text-[11px] font-black leading-tight text-ink sm:text-xs">
                           {isZh
-                            ? milestone.shortBadgeZh
+                            ? zhText(milestone.shortBadgeZh)
                             : milestone.shortBadgeEn}
                         </span>
                       </div>

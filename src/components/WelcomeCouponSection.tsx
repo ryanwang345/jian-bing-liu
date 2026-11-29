@@ -65,7 +65,7 @@ export function useWelcomeCoupon() {
 
 export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { isZh, t, pick } = useLocale();
+  const { isZh, t, zhText, pick } = useLocale();
   const { welcomeCoupon, store } = useSiteContent();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -321,7 +321,7 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
       if (!res.ok || !data.ok || !data.coupon) {
         setErrorMsg(
           isZh
-            ? data.messageZh || "领取失败，请检查邮箱后重试。"
+            ? zhText(data.messageZh || "领取失败，请检查邮箱后重试。")
             : data.messageEn || "Unable to claim coupon. Please check your email."
         );
         return;
@@ -488,7 +488,7 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
               >
                 {claimed
                   ? isZh
-                    ? claimed.offerTitleZh
+                    ? zhText(claimed.offerTitleZh)
                     : claimed.offerTitleEn
                   : t(welcomeCoupon.title)}
               </h3>
@@ -588,6 +588,26 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
                     </span>
                   </label>
 
+                  <p className="text-[11px] leading-relaxed text-ink-muted">
+                    {pick("提交领取即表示您已知悉 ", "By claiming you agree to our ")}
+                    <Link
+                      href="/privacy"
+                      onClick={closeCouponModal}
+                      className="font-semibold text-ink underline underline-offset-2 hover:text-cinnabar"
+                    >
+                      {pick("《隐私政策》", "Privacy Notice")}
+                    </Link>
+                    {pick(" 与 ", " and ")}
+                    <Link
+                      href="/terms"
+                      onClick={closeCouponModal}
+                      className="font-semibold text-ink underline underline-offset-2 hover:text-cinnabar"
+                    >
+                      {pick("《优惠券使用条款》", "Voucher Terms")}
+                    </Link>
+                    {pick("。", ".")}
+                  </p>
+
                   {errorMsg && (
                     <p
                       role="alert"
@@ -651,7 +671,9 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
 
                   <div className="rounded-2xl border border-kraft-deep bg-white p-5">
                     <p className="text-xs font-bold tracking-wider text-ink-soft uppercase">
-                      {isZh ? claimed.discountLabelZh : claimed.discountLabelEn}
+                      {isZh
+                        ? zhText(claimed.discountLabelZh)
+                        : claimed.discountLabelEn}
                     </p>
                     <p className="mt-2 font-mono text-2xl font-extrabold tracking-[0.14em] text-ink-soft line-through">
                       {claimed.couponCode}
@@ -698,7 +720,9 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
 
                   <div className="rounded-2xl border-2 border-dashed border-cinnabar/45 bg-white p-4">
                     <p className="text-xs font-bold tracking-wider text-cinnabar uppercase">
-                      {isZh ? claimed.discountLabelZh : claimed.discountLabelEn}
+                      {isZh
+                        ? zhText(claimed.discountLabelZh)
+                        : claimed.discountLabelEn}
                     </p>
 
                     {qrDataUrl && (
@@ -957,11 +981,11 @@ export function WelcomeCouponSection() {
                         )
                       : claimed.effectiveStatus === "redeemed"
                         ? pick(
-                            `你的优惠券（${claimed.couponCode}）已到店使用过`,
+                            `该优惠券（${claimed.couponCode}）已完成核销`,
                             `Your Voucher (${claimed.couponCode}) Has Been Used`
                           )
                         : pick(
-                            `你的优惠券（${claimed.couponCode}）已过期失效`,
+                            `该优惠券（${claimed.couponCode}）已过有效期`,
                             `Your Voucher (${claimed.couponCode}) Has Expired`
                           )
                     : t(welcomeCoupon.title)}
