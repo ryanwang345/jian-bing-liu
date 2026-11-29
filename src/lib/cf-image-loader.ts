@@ -26,7 +26,7 @@ export default function cloudflareImageLoader({
   }
 
   const targetW = snapWidth(width);
-  const targetQ = Math.min(82, Math.max(50, quality ?? 68));
+  const targetQ = Math.min(80, Math.max(45, quality ?? 58));
 
   // Avoid redirect hop for mapped /images/*.webp files by targeting /api/media/site/... directly
   if (src in IMAGE_SOURCE_MAP) {

@@ -45,7 +45,7 @@ export interface R2Bucket {
 
 interface ImageTransform {
   transform(options: { width: number; height: number; fit: "scale-down" }): ImageTransform;
-  output(options: { format: "image/webp"; quality: number }): Promise<{ response(): Response }>;
+  output(options: { format: "image/avif" | "image/webp"; quality: number }): Promise<{ response(): Response }>;
 }
 
 interface CloudflareMenuEnv {

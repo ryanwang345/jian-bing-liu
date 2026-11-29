@@ -310,7 +310,10 @@ export function ReviewsSection({ initialData, posts }: ReviewsSectionProps) {
       ? reviews
       : reviews.filter((r) => r.source === reviewFilter);
 
-  const visibleTrackReviews = filteredReviews.slice(0, 12);
+  const visibleTrackReviews = filteredReviews.slice(
+    0,
+    hasEnteredViewport ? 12 : 6
+  );
   const shouldLoop = visibleTrackReviews.length >= 3;
 
   // Pause auto-scroll when section is off-screen to protect battery & GPU
@@ -449,19 +452,13 @@ export function ReviewsSection({ initialData, posts }: ReviewsSectionProps) {
         <div className="flex items-center justify-between gap-3">
           <div
             role="img"
-            className="flex items-center gap-0.5 text-[#E59819]"
+            className="flex items-center gap-0.5 text-sm leading-none tracking-tight text-[#E59819]"
             aria-label={pick(
               `${review.rating} 星好评`,
               `${review.rating} out of 5 stars`
             )}
           >
-            {Array.from({ length: review.rating }).map((_, i) => (
-              <Star
-                key={i}
-                className="h-4 w-4 fill-current"
-                aria-hidden="true"
-              />
-            ))}
+            <span aria-hidden="true">{"★".repeat(review.rating)}</span>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-kraft/75 px-2.5 py-0.5 text-[11px] font-semibold text-ink-soft">
             {review.source === "instagram" ? (
@@ -533,6 +530,7 @@ export function ReviewsSection({ initialData, posts }: ReviewsSectionProps) {
             target="_blank"
             rel="noopener noreferrer"
             tabIndex={isDuplicate ? -1 : undefined}
+            aria-label={`${t(review.highlight)} — ${review.author}`}
             className="hover:underline"
           >
             {t(review.highlight)}
@@ -577,6 +575,10 @@ export function ReviewsSection({ initialData, posts }: ReviewsSectionProps) {
           target="_blank"
           rel="noopener noreferrer"
           tabIndex={isDuplicate ? -1 : undefined}
+          aria-label={pick(
+            `查看 ${review.author} 的原始评价`,
+            `Read ${review.author}'s review`
+          )}
           className="inline-flex shrink-0 items-center gap-1 font-medium text-cinnabar hover:text-cinnabar-dark"
         >
           {review.source === "instagram"
@@ -916,7 +918,7 @@ export function ReviewsSection({ initialData, posts }: ReviewsSectionProps) {
         )}
 
       {/* Full-Bleed Edge-to-Edge Social Media Showcase Band */}
-      <SocialShowcaseBand posts={posts} />
+      {hasEnteredViewport && <SocialShowcaseBand posts={posts} />}
     </section>
   );
 }

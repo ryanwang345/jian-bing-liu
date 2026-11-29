@@ -15,8 +15,13 @@ function parseTargetWidth(raw: string | null): number | null {
 
 function parseQuality(raw: string | null): number {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 50) return 68;
-  return Math.min(85, Math.round(n));
+  if (!Number.isFinite(n) || n < 40) return 58;
+  return Math.min(82, Math.round(n));
+}
+
+function resolveOutputFormat(request: Request): "image/avif" | "image/webp" {
+  const accept = request.headers.get("accept") || "";
+  return accept.includes("image/avif") ? "image/avif" : "image/webp";
 }
 
 function getEdgeCache(): Cache | null {
@@ -48,10 +53,19 @@ export async function GET(
   const url = new URL(request.url);
   const targetWidth = parseTargetWidth(url.searchParams.get("w"));
   const targetQuality = parseQuality(url.searchParams.get("q"));
+  const outputFormat = resolveOutputFormat(request);
+  const effectiveQuality =
+    outputFormat === "image/avif"
+      ? Math.max(40, Math.round(targetQuality * 0.85))
+      : targetQuality;
   const objectKey = segments.join("/");
 
   const edgeCache = getEdgeCache();
-  const cacheKey = new Request(url.toString(), { method: "GET" });
+  const cacheUrl = new URL(url.toString());
+  if (targetWidth) {
+    cacheUrl.searchParams.set("_fmt", outputFormat === "image/avif" ? "avif" : "webp");
+  }
+  const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
   if (edgeCache) {
     try {
       const cached = await edgeCache.match(cacheKey);
@@ -90,11 +104,11 @@ export async function GET(
             height: Math.round(targetWidth * 2),
             fit: "scale-down",
           })
-          .output({ format: "image/webp", quality: targetQuality });
+          .output({ format: outputFormat, quality: effectiveQuality });
         const imgRes = result.response();
         if (imgRes.ok) {
           const outHeaders = new Headers();
-          outHeaders.set("Content-Type", "image/webp");
+          outHeaders.set("Content-Type", outputFormat);
           outHeaders.set("Cache-Control", "public, max-age=31536000, immutable");
           outHeaders.set("Vary", "Accept");
           const response = new NextResponse(imgRes.body, {
@@ -158,15 +172,16 @@ export async function GET(
           height: Math.round(targetWidth * 2),
           fit: "scale-down",
         })
-        .output({ format: "image/webp", quality: targetQuality });
+        .output({ format: outputFormat, quality: effectiveQuality });
       const imgRes = result.response();
       if (imgRes.ok) {
-        headers.set("Content-Type", "image/webp");
-        headers.set("Cache-Control", "public, max-age=31536000, immutable");
-        headers.set("Vary", "Accept");
+        const transformedHeaders = new Headers();
+        transformedHeaders.set("Content-Type", outputFormat);
+        transformedHeaders.set("Cache-Control", "public, max-age=31536000, immutable");
+        transformedHeaders.set("Vary", "Accept");
         const response = new NextResponse(imgRes.body, {
           status: 200,
-          headers,
+          headers: transformedHeaders,
         });
         if (edgeCache) {
           try {

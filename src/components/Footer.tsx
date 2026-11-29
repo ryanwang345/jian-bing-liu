@@ -213,7 +213,7 @@ export function Footer() {
             </span>
             <Link
               href="/privacy"
-              className="rounded py-1 text-[#C5BFB6] underline-offset-2 transition-colors hover:text-white hover:underline"
+              className="rounded py-1 text-[#DED9D0] underline decoration-white/45 underline-offset-4 transition-colors hover:text-white hover:decoration-white"
             >
               {pick("隐私声明", "Privacy")}
             </Link>
@@ -222,7 +222,7 @@ export function Footer() {
             </span>
             <Link
               href="/terms"
-              className="rounded py-1 text-[#C5BFB6] underline-offset-2 transition-colors hover:text-white hover:underline"
+              className="rounded py-1 text-[#DED9D0] underline decoration-white/45 underline-offset-4 transition-colors hover:text-white hover:decoration-white"
             >
               {pick("过敏原与条款", "Terms & Allergens")}
             </Link>
@@ -232,7 +232,7 @@ export function Footer() {
             <Link
               href="/admin"
               rel="nofollow"
-              className="inline-flex items-center gap-1 rounded py-1 text-[#C5BFB6] transition-colors hover:text-white focus-visible:text-white"
+              className="inline-flex items-center gap-1 rounded py-1 text-[#DED9D0] underline decoration-white/45 underline-offset-4 transition-colors hover:text-white hover:decoration-white focus-visible:text-white"
             >
               <Lock className="h-3 w-3" aria-hidden="true" />
               {pick("店主登录", "Staff Login")}

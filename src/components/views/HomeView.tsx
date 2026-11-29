@@ -300,7 +300,7 @@ export function HomeView({
                           fill
                           priority
                           fetchPriority="high"
-                          quality={72}
+                          quality={62}
                           sizes="(max-width: 640px) 320px, (max-width: 1024px) calc(100vw - 2rem), 56vw"
                           className="object-cover transition-transform duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
                         />
@@ -336,7 +336,7 @@ export function HomeView({
                           alt={t(home.hero.subPhotoLeftTitle)}
                           fill
                           fetchPriority="low"
-                          quality={64}
+                          quality={50}
                           sizes="(max-width: 640px) 44vw, (max-width: 1024px) 44vw, 28vw"
                           className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                         />
@@ -359,7 +359,7 @@ export function HomeView({
                           alt={t(home.hero.subPhotoRightTitle)}
                           fill
                           fetchPriority="low"
-                          quality={64}
+                          quality={50}
                           sizes="(max-width: 640px) 44vw, (max-width: 1024px) 44vw, 28vw"
                           className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                         />
@@ -537,8 +537,8 @@ export function HomeView({
                               item.imageAlt ? t(item.imageAlt) : t(item.name)
                             }
                             fill
-                            quality={65}
-                            sizes="(max-width: 640px) 320px, (max-width: 1024px) 46vw, 356px"
+                            quality={50}
+                            sizes="(max-width: 640px) 280px, (max-width: 1024px) 46vw, 356px"
                             className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                           />
                           {item.price && (
