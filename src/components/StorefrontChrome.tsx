@@ -1,16 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { FestivalAtmosphere } from "@/components/FestivalAtmosphere";
-import { FestivalBanner } from "@/components/FestivalBanner";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { MobileActionBar } from "@/components/MobileActionBar";
 import { NewArrivalBanner } from "@/components/NewArrivalBanner";
 import { RouteTransition } from "@/components/motion/RouteTransition";
-import { ScrollAmbientLights } from "@/components/motion/ScrollAmbientLights";
-import { ScrollProgressBar } from "@/components/motion/ScrollProgressBar";
 import { useSiteContent } from "@/components/SiteContentProvider";
 import {
   WelcomeCouponProvider,
@@ -19,6 +16,31 @@ import {
 import type { FestivalPreset } from "@/data/festivals";
 import { useLocale } from "@/lib/i18n";
 import type { NewArrivalSummary } from "@/lib/new-arrivals";
+
+const FestivalAtmosphere = dynamic(
+  () =>
+    import("@/components/FestivalAtmosphere").then(
+      (m) => m.FestivalAtmosphere
+    ),
+  { ssr: false }
+);
+const FestivalBanner = dynamic(() =>
+  import("@/components/FestivalBanner").then((m) => m.FestivalBanner)
+);
+const ScrollAmbientLights = dynamic(
+  () =>
+    import("@/components/motion/ScrollAmbientLights").then(
+      (m) => m.ScrollAmbientLights
+    ),
+  { ssr: false }
+);
+const ScrollProgressBar = dynamic(
+  () =>
+    import("@/components/motion/ScrollProgressBar").then(
+      (m) => m.ScrollProgressBar
+    ),
+  { ssr: false }
+);
 
 interface StorefrontChromeProps {
   children: ReactNode;

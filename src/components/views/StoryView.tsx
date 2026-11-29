@@ -108,7 +108,8 @@ export function StoryView() {
                   fill
                   priority
                   fetchPriority="high"
-                  sizes="(max-width: 640px) calc(100vw - 2rem), (max-width: 1024px) calc(100vw - 3rem), 544px"
+                  quality={58}
+                  sizes="(max-width: 640px) 360px, (max-width: 1024px) calc(100vw - 3rem), 544px"
                   className="object-cover"
                 />
               </div>

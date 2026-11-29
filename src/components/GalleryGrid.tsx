@@ -104,7 +104,10 @@ export function GalleryGrid({ categories, items }: GalleryGridProps) {
                 src={item.src}
                 alt={t(item.alt)}
                 fill
-                sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                priority={idx < 2}
+                fetchPriority={idx === 0 ? "high" : undefined}
+                quality={52}
+                sizes="(max-width: 640px) 360px, (max-width: 1024px) 50vw, 33vw"
                 className="object-cover transition-transform duration-500 group-hover:scale-105"
               />
               <span className="absolute top-3 left-3 rounded-full bg-ink/75 px-3 py-1 text-[11px] font-semibold text-parchment backdrop-blur-xs">

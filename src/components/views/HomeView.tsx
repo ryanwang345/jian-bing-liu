@@ -657,7 +657,8 @@ export function HomeView({
                           src={combo.image}
                           alt={t(combo.title)}
                           fill
-                          sizes="(max-width: 768px) calc(100vw - 2rem), 356px"
+                          quality={50}
+                          sizes="(max-width: 768px) 320px, 356px"
                           className="object-cover transition-transform duration-500 group-hover:scale-105"
                         />
                         <span className="absolute top-3 left-3 rounded-full bg-[#1a1614]/84 px-3 py-1 text-[11px] font-semibold text-[#F0C26E] backdrop-blur-xs">
@@ -778,7 +779,8 @@ export function HomeView({
                       src={home.storyBand.photoMain}
                       alt={t(home.storyBand.title)}
                       fill
-                      sizes="(max-width: 1024px) 60vw, 30vw"
+                      quality={50}
+                      sizes="(max-width: 1024px) 55vw, 30vw"
                       className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105"
                     />
                   </div>
@@ -790,7 +792,8 @@ export function HomeView({
                         src={home.storyBand.photoTopRight}
                         alt={t(home.storyBand.eyebrow)}
                         fill
-                        sizes="(max-width: 1024px) 40vw, 20vw"
+                        quality={50}
+                        sizes="(max-width: 1024px) 38vw, 20vw"
                         className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105"
                       />
                     </div>
@@ -805,7 +808,8 @@ export function HomeView({
                         src={home.storyBand.photoBottomRight}
                         alt={t(home.storyBand.eyebrow)}
                         fill
-                        sizes="(max-width: 1024px) 40vw, 20vw"
+                        quality={50}
+                        sizes="(max-width: 1024px) 38vw, 20vw"
                         className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105"
                       />
                     </div>
@@ -896,7 +900,8 @@ export function HomeView({
                         `Freshly made ${t(photo.label)} at Jian Bing Liu Camden`
                       )}
                       fill
-                      sizes="(max-width: 640px) 50vw, 25vw"
+                      quality={50}
+                      sizes="(max-width: 640px) 46vw, 25vw"
                       className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                     />
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink/85 via-ink/30 to-transparent p-4 pt-12">

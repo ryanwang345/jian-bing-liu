@@ -227,7 +227,10 @@ export function VisitView() {
                     src={visitCopy.storefrontPhoto}
                     alt={t(visitCopy.storefrontCaption)}
                     fill
-                    sizes="(max-width: 1024px) 100vw, 58vw"
+                    priority
+                    fetchPriority="high"
+                    quality={58}
+                    sizes="(max-width: 640px) 360px, (max-width: 1024px) 100vw, 58vw"
                     className="object-cover"
                   />
                   <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink/85 via-ink/30 to-transparent px-5 pt-10 pb-3.5 text-xs font-medium text-parchment sm:text-sm">

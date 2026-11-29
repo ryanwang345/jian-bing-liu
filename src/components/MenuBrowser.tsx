@@ -327,7 +327,8 @@ export function MenuBrowser({
                           item.imageAlt ? t(item.imageAlt) : t(item.name)
                         }
                         fill
-                        sizes="(max-width: 640px) 100vw, 160px"
+                        quality={52}
+                        sizes="(max-width: 640px) 360px, 160px"
                         className="object-cover transition-transform duration-500 group-hover/photo:scale-105"
                       />
                       <span
