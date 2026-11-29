@@ -44,10 +44,12 @@ const EN_CALLIGRAPHY_SUBSET = Array.from(
 
 export function getCalligraphyStylesheetHref(locale: Locale): string {
   if (locale === "zh") {
-    return "https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&display=swap";
+    // LXGW WenKai Screen (霞鹜文楷屏幕版): clear, highly legible Kaishu calligraphy with crisp web proportions
+    return "https://cdn.jsdelivr.net/npm/lxgw-wenkai-screen-webfont@1.7.0/style.css";
   }
   if (locale === "zh-Hant") {
-    return "https://fonts.googleapis.com/css2?family=Yuji+Boku&display=swap";
+    // LXGW WenKai TC (霞鶩文楷繁體): upright Kaishu calligraphy in 400 + 700 weights on Google Fonts
+    return "https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap";
   }
   return `https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&text=${encodeURIComponent(
     EN_CALLIGRAPHY_SUBSET

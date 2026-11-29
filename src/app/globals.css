@@ -37,72 +37,77 @@
   --color-jade: var(--theme-jade);
   --color-surface-dark: var(--theme-surface-dark);
   --color-accent-bright: var(--theme-accent-bright);
-  --font-sans: var(--font-ibm-plex-sans), "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-newsreader), "Ma Shan Zheng", "Kaiti SC", "STKaiti", "KaiTi", Georgia, serif;
-  --font-calligraphy: "Ma Shan Zheng", "Kaiti SC", "STKaiti", "KaiTi", serif;
+  --font-sans: var(--font-ibm-plex-sans), "LXGW WenKai Screen", "LXGW WenKai TC", "Kaiti SC", "STKaiti", "PingFang SC", "PingFang TC", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-newsreader), "LXGW WenKai Screen", "LXGW WenKai TC", "Kaiti SC", "STKaiti", "KaiTi", Georgia, serif;
+  --font-calligraphy: var(--font-newsreader), "Ma Shan Zheng", "LXGW WenKai Screen", "LXGW WenKai TC", "Kaiti SC", "STKaiti", "KaiTi", serif;
 }
 
 /* Tailwind v4 `@theme inline` inlines font variables into utility classes, so target
-   `.font-display`, `.font-calligraphy`, and `body` explicitly per `html[lang]`. */
+   `.font-display`, `.font-calligraphy`, and `body` explicitly per `html[lang]`.
+   Placing IBM Plex Sans / Newsreader ahead of the CJK calligraphy family ensures numbers
+   like `124` and `£12` stay razor-sharp while every Chinese character renders in readable Kaishu calligraphy. */
 html[lang="zh-Hans"] body {
-  font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", var(--font-ibm-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ibm-plex-sans), "LXGW WenKai Screen", "Kaiti SC", "STKaiti", "KaiTi", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.015em;
 }
 
-/* Ma Shan Zheng (马善政毛笔楷书) is an upright non-cursive brush Kaishu shipping weight 400;
-   override utility weights in zh-Hans to prevent browser faux-bold blurring and give brush strokes room to breathe. */
 html[lang="zh-Hans"] .font-display {
-  font-family: "Ma Shan Zheng", "Kaiti SC", "STKaiti", "KaiTi", "DFKai-SB", serif;
-  font-weight: 400;
-  font-synthesis-weight: none;
-  letter-spacing: 0.04em;
+  font-family: var(--font-newsreader), "LXGW WenKai Screen", "Kaiti SC", "STKaiti", "KaiTi", "DFKai-SB", Georgia, serif;
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0.025em;
+}
+
+html[lang="zh-Hans"] .font-calligraphy {
+  font-family: var(--font-newsreader), "LXGW WenKai Screen", "Kaiti SC", "STKaiti", "KaiTi", serif;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0.03em;
 }
 
 html[lang="zh-Hans"] h1.font-display {
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
+  line-height: 1.24;
 }
 
 html[lang="zh-Hans"] h2.font-display {
-  font-size: clamp(2.15rem, 3.4vw, 2.85rem);
-  line-height: 1.24;
-  letter-spacing: 0.045em;
+  line-height: 1.28;
+  letter-spacing: 0.025em;
 }
 
 html[lang="zh-Hans"] h3.font-display {
-  font-size: 1.35rem;
-  line-height: 1.32;
+  line-height: 1.34;
 }
 
-/* Traditional Chinese: Yuji Boku upright ink-brush calligraphy + native Traditional Chinese sans */
+/* Traditional Chinese: LXGW WenKai TC readable Kaishu calligraphy across headings, stamps & body */
 html[lang="zh-Hant"] body {
-  font-family: "PingFang TC", "Hiragino Sans CNS", "Noto Sans CJK TC", "Microsoft JhengHei", var(--font-ibm-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ibm-plex-sans), "LXGW WenKai TC", "Kaiti TC", "BiauKai", "DFKai-SB", "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.015em;
 }
 
 html[lang="zh-Hant"] .font-display {
-  font-family: "Yuji Boku", "Kaiti TC", "BiauKai", "DFKai-SB", serif;
-  font-weight: 400;
-  font-synthesis-weight: none;
-  letter-spacing: 0.04em;
+  font-family: var(--font-newsreader), "LXGW WenKai TC", "Kaiti TC", "BiauKai", "DFKai-SB", Georgia, serif;
+  font-weight: 700;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0.025em;
 }
 
 html[lang="zh-Hant"] .font-calligraphy {
-  font-family: "Yuji Boku", "Kaiti TC", "BiauKai", "DFKai-SB", serif;
-  font-weight: 400;
-  font-synthesis-weight: none;
+  font-family: var(--font-newsreader), "LXGW WenKai TC", "Kaiti TC", "BiauKai", "DFKai-SB", serif;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0.03em;
 }
 
 html[lang="zh-Hant"] h1.font-display {
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   line-height: 1.24;
 }
 
 html[lang="zh-Hant"] h2.font-display {
-  font-size: clamp(2.1rem, 3.4vw, 2.8rem);
-  line-height: 1.26;
-  letter-spacing: 0.045em;
+  line-height: 1.28;
+  letter-spacing: 0.025em;
 }
 
 html[lang="zh-Hant"] h3.font-display {
-  font-size: 1.32rem;
   line-height: 1.34;
 }
 

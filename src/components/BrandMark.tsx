@@ -20,7 +20,7 @@ export function BrandMark({ variant = "dark", size = "md" }: BrandMarkProps) {
       logoPx: 36,
       top: isZh ? "text-[10px] tracking-[0.22em]" : "text-[11px] tracking-[0.14em]",
       chinese: "text-xl leading-none",
-      seal: "px-1 py-0.5 text-[10px]",
+      sealBox: "h-8 w-auto aspect-[109/194]",
     },
     md: {
       logo: "h-9 w-9 sm:h-12 sm:w-12",
@@ -29,14 +29,14 @@ export function BrandMark({ variant = "dark", size = "md" }: BrandMarkProps) {
         ? "text-[10px] tracking-[0.18em] sm:text-[11px] sm:tracking-[0.24em]"
         : "text-[10px] tracking-[0.12em] sm:text-xs sm:tracking-[0.16em]",
       chinese: "text-xl sm:text-[26px] leading-none",
-      seal: "px-1 py-0.5 text-[10px] sm:px-1.5 sm:text-[11px]",
+      sealBox: "h-8 sm:h-10 w-auto aspect-[109/194]",
     },
     lg: {
       logo: "h-14 w-14 sm:h-16 sm:w-16",
       logoPx: 64,
       top: isZh ? "text-xs tracking-[0.26em]" : "text-sm tracking-[0.18em]",
       chinese: "text-3xl sm:text-4xl leading-none",
-      seal: "px-1.5 py-1 text-xs",
+      sealBox: "h-12 sm:h-14 w-auto aspect-[109/194]",
     },
   }[size];
 
@@ -56,7 +56,7 @@ export function BrandMark({ variant = "dark", size = "md" }: BrandMarkProps) {
           className="h-full w-full object-cover"
         />
       </span>
-      <span className="flex flex-col">
+      <span className="flex flex-col items-center text-center">
         <span
           className={`font-display font-semibold ${
             locale === "en" ? "uppercase" : ""
@@ -67,7 +67,7 @@ export function BrandMark({ variant = "dark", size = "md" }: BrandMarkProps) {
           {pick("正宗果蔬煎饼", store.nameEn)}
         </span>
         <span
-          className={`mt-0.5 font-calligraphy ${sizeStyles.chinese} ${
+          className={`mt-0.5 font-calligraphy text-center ${sizeStyles.chinese} ${
             isLight ? "text-parchment" : "text-ink"
           }`}
           lang={isTraditional ? "zh-Hant" : "zh-Hans"}
@@ -77,14 +77,15 @@ export function BrandMark({ variant = "dark", size = "md" }: BrandMarkProps) {
       </span>
       <span
         aria-hidden="true"
-        className={`inline-flex flex-col items-center justify-center rounded-[5px] border font-calligraphy leading-tight ${sizeStyles.seal} ${
-          isLight
-            ? "border-[#E04D42] bg-cinnabar text-parchment"
-            : "border-cinnabar bg-cinnabar text-parchment"
-        } shadow-xs`}
-        style={{ writingMode: "vertical-rl" }}
+        className={`relative inline-flex shrink-0 items-center justify-center select-none ${sizeStyles.sealBox}`}
       >
-        {zhText(store.sealText)}
+        <Image
+          src="/images/seal-aimin.png"
+          alt={zhText(store.sealText)}
+          width={109}
+          height={194}
+          className="h-full w-auto object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.15)]"
+        />
       </span>
     </span>
   );
