@@ -138,6 +138,9 @@ export function AppleCraftShowcase() {
   const { isTraditional, t, zhText, pick } = useLocale();
   const { home } = useSiteContent();
   const [activeIndex, setActiveIndex] = useState(0);
+  const [mountedIndices, setMountedIndices] = useState<Set<number>>(
+    () => new Set([0])
+  );
   const runwayRef = useRef<HTMLElement>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
   const tabBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -162,13 +165,21 @@ export function AppleCraftShowcase() {
 
   // Keep the active pill tab centered inside the mobile horizontal strip without affecting vertical scroll
   useEffect(() => {
+    setMountedIndices((prev) => {
+      const nextIdx = (activeIndex + 1) % total;
+      if (prev.has(activeIndex) && prev.has(nextIdx)) return prev;
+      const next = new Set(prev);
+      next.add(activeIndex);
+      next.add(nextIdx);
+      return next;
+    });
     const list = tabListRef.current;
     const btn = tabBtnRefs.current[activeIndex];
     if (!list || !btn || list.scrollWidth <= list.clientWidth) return;
     const targetLeft =
       btn.offsetLeft - (list.clientWidth - btn.offsetWidth) / 2;
     list.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
-  }, [activeIndex]);
+  }, [activeIndex, total]);
 
   // Scroll-scrubbed playback loop across Desktop, iPad, and iPhone (pure rAF + direct DOM refs)
   useEffect(() => {
@@ -217,7 +228,9 @@ export function AppleCraftShowcase() {
       }
     };
 
-    updateFromScroll();
+    if (window.scrollY > 0) {
+      rafId = window.requestAnimationFrame(updateFromScroll);
+    }
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
 
@@ -370,6 +383,7 @@ export function AppleCraftShowcase() {
                 >
                   {liveSlides.map((item, idx) => {
                     const isActive = idx === activeIndex;
+                    const shouldRenderImg = mountedIndices.has(idx);
                     return (
                       <div
                         key={item.id}
@@ -380,13 +394,15 @@ export function AppleCraftShowcase() {
                             : "pointer-events-none opacity-0"
                         }`}
                       >
-                        <Image
-                          src={item.image}
-                          alt={t(item.alt)}
-                          fill
-                          sizes="(max-width: 1024px) calc(100vw - 2rem), 58vw"
-                          className="object-cover"
-                        />
+                        {shouldRenderImg && (
+                          <Image
+                            src={item.image}
+                            alt={t(item.alt)}
+                            fill
+                            sizes="(max-width: 1024px) calc(100vw - 2rem), 58vw"
+                            className="object-cover"
+                          />
+                        )}
                       </div>
                     );
                   })}
@@ -475,21 +491,25 @@ export function AppleCraftShowcase() {
                     onClick={() => jumpToIndex(idx)}
                     aria-label={`${item.number} ${t(item.tabLabel)}`}
                     aria-current={isActive ? "step" : undefined}
-                    className={`relative h-2 overflow-hidden rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      isActive
-                        ? "w-10 bg-parchment/25 sm:w-12"
-                        : isPassed
-                          ? "w-2.5 bg-accent-bright/65 hover:bg-accent-bright"
-                          : "w-2 bg-parchment/35 hover:bg-parchment/65"
-                    }`}
+                    className="flex min-h-[24px] min-w-[24px] items-center justify-center px-1"
                   >
-                    {isActive && (
-                      <span
-                        ref={pillFillRef}
-                        className="block h-full w-full origin-left rounded-full bg-accent-bright will-change-transform"
-                        style={{ transform: "scaleX(0.2)" }}
-                      />
-                    )}
+                    <span
+                      className={`relative block h-2 overflow-hidden rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isActive
+                          ? "w-10 bg-parchment/25 sm:w-12"
+                          : isPassed
+                            ? "w-2.5 bg-accent-bright/65 hover:bg-accent-bright"
+                            : "w-2 bg-parchment/35 hover:bg-parchment/65"
+                      }`}
+                    >
+                      {isActive && (
+                        <span
+                          ref={pillFillRef}
+                          className="block h-full w-full origin-left rounded-full bg-accent-bright will-change-transform"
+                          style={{ transform: "scaleX(0.2)" }}
+                        />
+                      )}
+                    </span>
                   </button>
                 );
               })}

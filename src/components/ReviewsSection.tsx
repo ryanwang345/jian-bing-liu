@@ -131,24 +131,18 @@ function ReviewCardPhotos({
         )}
         className="group/photo relative block h-44 w-full overflow-hidden text-left sm:h-48"
       >
-        {photos.map((photoSrc, idx) => (
-          /* eslint-disable-next-line @next/next/no-img-element */
-          <img
-            key={`${photoSrc}-${idx}`}
-            src={photoSrc}
-            alt={pick(
-              `${author} 在 Google 地图分享的煎饼刘顾客实拍`,
-              `Guest review photo shared by ${author} at Jian Bing Liu`
-            )}
-            loading="lazy"
-            decoding="async"
-            className={`absolute inset-0 h-full w-full object-cover transition-all duration-700 ease-out group-hover/photo:scale-105 ${
-              idx === safeIdx
-                ? "opacity-100 scale-100"
-                : "pointer-events-none opacity-0 scale-[1.03]"
-            }`}
-          />
-        ))}
+        {/* Render only the active review photo to keep DOM light and avoid eager decoding of hidden slides */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={photos[safeIdx]}
+          alt={pick(
+            `${author} 在 Google 地图分享的煎饼刘顾客实拍`,
+            `Guest review photo shared by ${author} at Jian Bing Liu`
+          )}
+          loading="lazy"
+          decoding="async"
+          className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover/photo:scale-105"
+        />
 
         {/* Top-left live photo badge */}
         <span className="pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-ink/75 px-2.5 py-1 text-[10px] font-semibold text-parchment backdrop-blur-xs">
@@ -238,6 +232,7 @@ export function ReviewsSection({ initialData, posts }: ReviewsSectionProps) {
   const [previewLightbox, setPreviewLightbox] =
     useState<PreviewLightboxState | null>(null);
   const [isUserPaused, setIsUserPaused] = useState(false);
+  const [hasEnteredViewport, setHasEnteredViewport] = useState(false);
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -315,18 +310,24 @@ export function ReviewsSection({ initialData, posts }: ReviewsSectionProps) {
       ? reviews
       : reviews.filter((r) => r.source === reviewFilter);
 
-  const shouldLoop = filteredReviews.length >= 3;
+  const visibleTrackReviews = filteredReviews.slice(0, 12);
+  const shouldLoop = visibleTrackReviews.length >= 3;
 
   // Pause auto-scroll when section is off-screen to protect battery & GPU
   useEffect(() => {
     const section = sectionRef.current;
     if (!section || typeof IntersectionObserver === "undefined") {
       isInViewRef.current = true;
+      setHasEnteredViewport(true);
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        isInViewRef.current = Boolean(entries[0]?.isIntersecting);
+        const intersecting = Boolean(entries[0]?.isIntersecting);
+        isInViewRef.current = intersecting;
+        if (intersecting) {
+          setHasEnteredViewport(true);
+        }
       },
       { rootMargin: "120px 0px" }
     );
@@ -447,6 +448,7 @@ export function ReviewsSection({ initialData, posts }: ReviewsSectionProps) {
       <div>
         <div className="flex items-center justify-between gap-3">
           <div
+            role="img"
             className="flex items-center gap-0.5 text-[#E59819]"
             aria-label={pick(
               `${review.rating} 星好评`,
@@ -805,9 +807,14 @@ export function ReviewsSection({ initialData, posts }: ReviewsSectionProps) {
           onWheel={() => pauseBrieflyForManualAction(2200)}
           className="no-scrollbar flex items-stretch gap-5 overflow-x-auto px-4 py-2 sm:px-6 lg:px-10"
         >
-          {filteredReviews.map((review) => renderReviewCard(review, "a", false))}
+          {visibleTrackReviews.map((review) =>
+            renderReviewCard(review, "a", false)
+          )}
           {shouldLoop &&
-            filteredReviews.map((review) => renderReviewCard(review, "b", true))}
+            hasEnteredViewport &&
+            visibleTrackReviews.map((review) =>
+              renderReviewCard(review, "b", true)
+            )}
         </div>
       </div>
 

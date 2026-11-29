@@ -11,9 +11,13 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   experimental: {
     optimizePackageImports: ["lucide-react"],
+    inlineCss: true,
   },
   images: {
-    unoptimized: true,
+    loader: "custom",
+    loaderFile: "./src/lib/cf-image-loader.ts",
+    deviceSizes: [384, 512, 640, 828, 1080, 1280],
+    imageSizes: [64, 128, 256, 384],
   },
   async redirects() {
     return Object.entries(menuPhotoSources).map(([source, destination]) => ({
@@ -45,6 +49,14 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=31536000; includeSubDomains; preload",
+          },
+          {
+            key: "Cross-Origin-Opener-Policy",
+            value: "same-origin-allow-popups",
+          },
           {
             key: "X-Content-Type-Options",
             value: "nosniff",

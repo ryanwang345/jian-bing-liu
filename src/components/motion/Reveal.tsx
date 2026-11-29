@@ -31,13 +31,6 @@ export function Reveal({
       return;
     }
 
-    // Immediately reveal elements already within viewport on initial paint
-    const rect = el.getBoundingClientRect();
-    if (rect.top < window.innerHeight * 0.96 && rect.bottom > 0) {
-      setVisible(true);
-      return;
-    }
-
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -49,8 +42,8 @@ export function Reveal({
         }
       },
       {
-        threshold: 0.08,
-        rootMargin: "0px 0px -48px 0px",
+        threshold: 0.04,
+        rootMargin: "80px 0px -24px 0px",
       }
     );
 

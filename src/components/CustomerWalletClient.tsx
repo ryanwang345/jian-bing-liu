@@ -12,7 +12,9 @@ import {
   Download,
   Eye,
   EyeOff,
+  Fingerprint,
   History,
+  KeyRound,
   Loader2,
   Lock,
   LogOut,
@@ -24,6 +26,7 @@ import {
   Sparkles,
   Stamp,
   Ticket,
+  Trash2,
   User,
   UserCheck,
   UserPlus,
@@ -38,6 +41,31 @@ import type {
   WelcomeCouponRecord,
 } from "@/lib/coupon-service";
 import { useLocale } from "@/lib/i18n";
+
+function base64UrlToUint8Array(input: string): Uint8Array<ArrayBuffer> {
+  const padded = input
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .padEnd(Math.ceil(input.length / 4) * 4, "=");
+  const binary = atob(padded);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function arrayBufferToBase64Url(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
 
 interface CustomerWalletClientProps {
   initialWallet: CustomerWalletSnapshot | null;
@@ -167,10 +195,21 @@ export function CustomerWalletClient({
   const [profileNewPassword, setProfileNewPassword] = useState("");
   const [showProfilePassword, setShowProfilePassword] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [passkeySupported, setPasskeySupported] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    setPasskeySupported(
+      typeof window !== "undefined" &&
+        typeof window.PublicKeyCredential !== "undefined" &&
+        typeof navigator?.credentials?.create === "function" &&
+        typeof navigator?.credentials?.get === "function"
+    );
+  }, []);
 
   const prevActiveCodesRef = useRef<Set<string>>(
     new Set(
@@ -469,6 +508,329 @@ export function CustomerWalletClient({
     }
   };
 
+  const handlePasskeyLogin = async () => {
+    if (!passkeySupported) {
+      setAuthError(
+        pick(
+          "当前浏览器暂不支持 Passkey，请改用 Google 或账号密码登录。",
+          "Passkeys are not supported in this browser. Use Google or password sign-in."
+        )
+      );
+      return;
+    }
+
+    setPasskeyLoading(true);
+    setAuthError(null);
+    try {
+      const optRes = await fetch("/api/coupons/passkey", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ step: "login-options" }),
+      });
+      const optData = (await optRes.json()) as {
+        ok?: boolean;
+        options?: {
+          challenge: string;
+          rpId: string;
+          timeout: number;
+          userVerification: UserVerificationRequirement;
+        };
+        messageZh?: string;
+        messageEn?: string;
+      };
+      if (!optRes.ok || !optData.ok || !optData.options) {
+        setAuthError(
+          isZh
+            ? optData.messageZh || "初始化 Passkey 登录失败。"
+            : optData.messageEn || "Could not start Passkey sign-in."
+        );
+        return;
+      }
+
+      const credential = (await navigator.credentials.get({
+        publicKey: {
+          challenge: base64UrlToUint8Array(optData.options.challenge),
+          rpId: optData.options.rpId,
+          timeout: optData.options.timeout,
+          userVerification: optData.options.userVerification,
+        },
+      })) as PublicKeyCredential | null;
+
+      if (!credential) {
+        setAuthError(
+          pick("未获取到生物识别凭证。", "No Passkey credential returned.")
+        );
+        return;
+      }
+
+      const assertion = credential.response as AuthenticatorAssertionResponse;
+      const verifyRes = await fetch("/api/coupons/passkey", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          step: "login-verify",
+          credential: {
+            id: credential.id,
+            rawId: arrayBufferToBase64Url(credential.rawId),
+            response: {
+              clientDataJSON: arrayBufferToBase64Url(assertion.clientDataJSON),
+              authenticatorData: arrayBufferToBase64Url(
+                assertion.authenticatorData
+              ),
+              signature: arrayBufferToBase64Url(assertion.signature),
+            },
+          },
+        }),
+      });
+      const verifyData = (await verifyRes.json()) as {
+        ok?: boolean;
+        wallet?: CustomerWalletSnapshot;
+        messageZh?: string;
+        messageEn?: string;
+      };
+
+      if (!verifyRes.ok || !verifyData.ok || !verifyData.wallet) {
+        setAuthError(
+          isZh
+            ? verifyData.messageZh || "Passkey 登录校验失败。"
+            : verifyData.messageEn || "Passkey verification failed."
+        );
+        return;
+      }
+
+      applyWalletUpdate(verifyData.wallet);
+      setActiveTab(
+        verifyData.wallet.coupons.some((c) => c.effectiveStatus === "active")
+          ? "active"
+          : loyaltyStampCard.enabled && verifyData.wallet.stampCard
+            ? "stamps"
+            : "active"
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "NotAllowedError") {
+        setAuthError(
+          pick(
+            "已取消面容 / 指纹验证，或本设备尚未为本官网保存 Passkey。",
+            "Passkey verification cancelled or no Passkey saved on this device."
+          )
+        );
+      } else {
+        setAuthError(
+          pick("Passkey 登录异常，请重试。", "Passkey sign-in error.")
+        );
+      }
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
+
+  const handlePasskeyRegister = async (fromSettings = false) => {
+    if (!passkeySupported) {
+      const msg = pick(
+        "当前浏览器暂不支持 Passkey，请使用 Google 或密码登录。",
+        "Passkeys are not supported in this browser."
+      );
+      if (fromSettings) {
+        setSettingsMsg({ type: "error", text: msg });
+      } else {
+        setAuthError(msg);
+      }
+      return;
+    }
+
+    if (!fromSettings && !regEmail.trim()) {
+      setAuthError(
+        pick("请先填写您的电子邮箱地址。", "Please enter your email address first.")
+      );
+      return;
+    }
+
+    setPasskeyLoading(true);
+    if (fromSettings) setSettingsMsg(null);
+    else setAuthError(null);
+
+    try {
+      const optRes = await fetch("/api/coupons/passkey", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          fromSettings
+            ? { step: "register-options" }
+            : {
+                step: "register-options",
+                email: regEmail.trim(),
+                username: regUsername.trim() || undefined,
+                customerName: regCustomerName.trim() || undefined,
+                marketingOptIn: regMarketingOptIn,
+              }
+        ),
+      });
+      const optData = (await optRes.json()) as {
+        ok?: boolean;
+        options?: {
+          challenge: string;
+          rp: { name: string; id: string };
+          user: { id: string; name: string; displayName: string };
+          pubKeyCredParams: PublicKeyCredentialParameters[];
+          authenticatorSelection: AuthenticatorSelectionCriteria;
+          excludeCredentials?: Array<{ type: "public-key"; id: string }>;
+          timeout: number;
+          attestation: AttestationConveyancePreference;
+        };
+        messageZh?: string;
+        messageEn?: string;
+      };
+
+      if (!optRes.ok || !optData.ok || !optData.options) {
+        const msg = isZh
+          ? optData.messageZh || "创建 Passkey 初始化失败。"
+          : optData.messageEn || "Could not start Passkey setup.";
+        if (fromSettings) setSettingsMsg({ type: "error", text: msg });
+        else setAuthError(msg);
+        return;
+      }
+
+      const opts = optData.options;
+      const credential = (await navigator.credentials.create({
+        publicKey: {
+          challenge: base64UrlToUint8Array(opts.challenge),
+          rp: opts.rp,
+          user: {
+            id: new TextEncoder().encode(opts.user.id),
+            name: opts.user.name,
+            displayName: opts.user.displayName,
+          },
+          pubKeyCredParams: opts.pubKeyCredParams,
+          authenticatorSelection: opts.authenticatorSelection,
+          excludeCredentials: (opts.excludeCredentials ?? []).map((item) => ({
+            type: "public-key",
+            id: base64UrlToUint8Array(item.id),
+          })),
+          timeout: opts.timeout,
+          attestation: opts.attestation,
+        },
+      })) as PublicKeyCredential | null;
+
+      if (!credential) {
+        const msg = pick(
+          "未能创建面容 / 指纹通行密钥。",
+          "Could not create Passkey credential."
+        );
+        if (fromSettings) setSettingsMsg({ type: "error", text: msg });
+        else setAuthError(msg);
+        return;
+      }
+
+      const attestation =
+        credential.response as AuthenticatorAttestationResponse & {
+          getTransports?: () => string[];
+        };
+      const verifyRes = await fetch("/api/coupons/passkey", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          step: "register-verify",
+          credential: {
+            id: credential.id,
+            rawId: arrayBufferToBase64Url(credential.rawId),
+            transports:
+              typeof attestation.getTransports === "function"
+                ? attestation.getTransports()
+                : [],
+            response: {
+              clientDataJSON: arrayBufferToBase64Url(
+                attestation.clientDataJSON
+              ),
+              attestationObject: arrayBufferToBase64Url(
+                attestation.attestationObject
+              ),
+            },
+          },
+        }),
+      });
+      const verifyData = (await verifyRes.json()) as {
+        ok?: boolean;
+        wallet?: CustomerWalletSnapshot;
+        messageZh?: string;
+        messageEn?: string;
+      };
+
+      if (!verifyRes.ok || !verifyData.ok || !verifyData.wallet) {
+        const msg = isZh
+          ? verifyData.messageZh || "Passkey 保存失败。"
+          : verifyData.messageEn || "Failed to save Passkey.";
+        if (fromSettings) setSettingsMsg({ type: "error", text: msg });
+        else setAuthError(msg);
+        return;
+      }
+
+      applyWalletUpdate(verifyData.wallet);
+      if (fromSettings) {
+        setSettingsMsg({
+          type: "success",
+          text: pick(
+            "🛡️ 已为当前设备成功绑定 Face ID / 指纹通行密钥！下次可一键免密登录。",
+            "🛡️ Passkey added to this device! You can now sign in with 1 tap."
+          ),
+        });
+      } else {
+        setActiveTab("active");
+      }
+    } catch (err) {
+      const cancelled =
+        err instanceof DOMException && err.name === "NotAllowedError";
+      const msg = cancelled
+        ? pick("已取消创建面容 / 指纹通行密钥。", "Passkey creation cancelled.")
+        : pick(
+            "当前设备可能不支持或未开启锁屏生物识别，您可使用密码或 Google 注册。",
+            "Device Passkey setup failed. You can use Google or password sign-up."
+          );
+      if (fromSettings) setSettingsMsg({ type: "error", text: msg });
+      else setAuthError(msg);
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
+
+  const handleDeletePasskey = async (credentialId: string) => {
+    setPasskeyLoading(true);
+    setSettingsMsg(null);
+    try {
+      const res = await fetch("/api/coupons/passkey", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credentialId }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        wallet?: CustomerWalletSnapshot;
+        messageZh?: string;
+        messageEn?: string;
+      };
+      if (!res.ok || !data.ok || !data.wallet) {
+        setSettingsMsg({
+          type: "error",
+          text: isZh
+            ? data.messageZh || "移除失败。"
+            : data.messageEn || "Could not remove Passkey.",
+        });
+        return;
+      }
+      applyWalletUpdate(data.wallet);
+      setSettingsMsg({
+        type: "success",
+        text: pick("已移除该设备的通行密钥。", "Passkey removed."),
+      });
+    } catch {
+      setSettingsMsg({
+        type: "error",
+        text: pick("网络异常，请重试。", "Network error."),
+      });
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
+
   const handleLogout = async () => {
     setWallet(null);
     setLiveRedeemedBanner(null);
@@ -681,43 +1043,66 @@ export function CustomerWalletClient({
           </div>
 
           <div className="p-6 sm:p-8">
-            {/* Google Sign-In Primary Option */}
-            <a
-              href="/api/coupons/google"
-              className="flex w-full items-center justify-center gap-3 rounded-2xl border border-kraft-deep bg-white px-5 py-3 text-sm font-bold text-ink shadow-xs transition-all hover:border-cinnabar/45 hover:bg-parchment/50"
-            >
-              <svg
-                className="h-5 w-5 shrink-0"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
+            {/* Passwordless & Phishing-Resistant Options ($0 / Highest Security) */}
+            <div className="space-y-2.5">
+              {passkeySupported && (
+                <button
+                  type="button"
+                  disabled={passkeyLoading || authLoading}
+                  onClick={() => void handlePasskeyLogin()}
+                  className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-[#1a1614] px-5 py-3.5 text-sm font-extrabold text-[#f0c26e] shadow-sm transition-all hover:bg-[#2c2521] disabled:opacity-60"
+                >
+                  {passkeyLoading ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <Fingerprint className="h-5 w-5 shrink-0" />
+                  )}
+                  <span>
+                    {pick(
+                      "使用 Face ID / 指纹登录 (Passkey)",
+                      "Continue with Passkey (Face ID / Touch ID)"
+                    )}
+                  </span>
+                </button>
+              )}
+
+              <a
+                href="/api/coupons/google"
+                className="flex w-full items-center justify-center gap-3 rounded-2xl border border-kraft-deep bg-white px-5 py-3 text-sm font-bold text-ink shadow-xs transition-all hover:border-cinnabar/45 hover:bg-parchment/50"
               >
-                <path
-                  fill="#4285F4"
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                />
-              </svg>
-              <span>
-                {pick("使用 Google 账号一键登录", "Continue with Google")}
-              </span>
-            </a>
+                <svg
+                  className="h-5 w-5 shrink-0"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                  />
+                </svg>
+                <span>
+                  {pick("使用 Google 账号一键登录", "Continue with Google")}
+                </span>
+              </a>
+            </div>
 
             {!googleOAuthAvailable && (
               <p className="mt-2 text-center text-[11px] text-ink-soft">
                 {pick(
-                  "提示：若 Google 登录尚未在后台配置密钥，可使用下方用户名与密码注册登录。",
-                  "Google Sign-In requires server configuration; username & password login is ready below."
+                  "提示：若 Google 登录尚未在后台配置密钥，可使用上方 Passkey 或下方账号密码。",
+                  "Google Sign-In requires server credentials; Passkey or password sign-in is ready below."
                 )}
               </p>
             )}
@@ -725,7 +1110,7 @@ export function CustomerWalletClient({
             <div className="my-5 flex items-center gap-3">
               <div className="h-px flex-1 bg-kraft-deep/80" />
               <span className="text-[11px] font-bold tracking-wide text-ink-soft uppercase">
-                {pick("或使用账号密码", "Or with account")}
+                {pick("或使用本网站账号", "Or with local account")}
               </span>
               <div className="h-px flex-1 bg-kraft-deep/80" />
             </div>
@@ -744,7 +1129,7 @@ export function CustomerWalletClient({
                     : "text-ink-soft hover:text-ink"
                 }`}
               >
-                {pick("账号登录", "Sign In")}
+                {pick("密码登录", "Sign In")}
               </button>
               <button
                 type="button"
@@ -783,7 +1168,7 @@ export function CustomerWalletClient({
                       id="wallet-login-identifier"
                       type="text"
                       required
-                      autoComplete="username"
+                      autoComplete="username webauthn"
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
                       placeholder={pick(
@@ -814,7 +1199,7 @@ export function CustomerWalletClient({
                       autoComplete="current-password"
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder={pick("输入你的账号密码", "Enter your password")}
+                      placeholder={pick("输入您的账号密码", "Enter your password")}
                       className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-3 pr-11 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
                     />
                     <button
@@ -836,8 +1221,8 @@ export function CustomerWalletClient({
                   </div>
                   <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">
                     {pick(
-                      "此前已通过邮箱领过优惠券但尚未设置用户名密码的顾客：请切换到「注册新账号」并填写同一邮箱，即可自动关联原有优惠券与集点。",
-                      "Claimed a voucher before without setting a password? Switch to Create Account with the same email to link all existing vouchers & stamps."
+                      "🔐 本站采用 FIDO2 Passkey、Google OAuth PKCE 及高强度加盐哈希加密，零明文密码存储。",
+                      "🔐 Secured with FIDO2 Passkeys, Google OAuth PKCE, and salted PBKDF2-SHA256."
                     )}
                   </p>
                 </div>
@@ -854,7 +1239,7 @@ export function CustomerWalletClient({
 
                 <button
                   type="submit"
-                  disabled={authLoading}
+                  disabled={authLoading || passkeyLoading}
                   className="flex w-full items-center justify-center gap-2 rounded-full bg-cinnabar px-6 py-3.5 text-sm font-bold text-parchment shadow-[0_10px_24px_-6px_rgba(184,37,28,0.45)] transition-all hover:-translate-y-0.5 hover:bg-cinnabar-dark disabled:opacity-55"
                 >
                   {authLoading ? (
@@ -872,13 +1257,42 @@ export function CustomerWalletClient({
                 onSubmit={(e) => void handleRegisterSubmit(e)}
                 className="space-y-3.5"
               >
+                <div>
+                  <label
+                    htmlFor="wallet-reg-email"
+                    className="block text-xs font-bold text-ink"
+                  >
+                    {pick("电子邮箱（必填）", "Email Address *")}
+                  </label>
+                  <div className="relative mt-1">
+                    <Mail
+                      className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="wallet-reg-email"
+                      type="email"
+                      required
+                      maxLength={254}
+                      autoComplete="email"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-2.5 pr-3.5 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
+                    />
+                  </div>
+                </div>
+
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label
                       htmlFor="wallet-reg-username"
                       className="block text-xs font-bold text-ink"
                     >
-                      {pick("用户名（必填）", "Username *")}
+                      {pick(
+                        "用户名（密码登录必填）",
+                        "Username (for password sign-up)"
+                      )}
                     </label>
                     <div className="relative mt-1">
                       <User
@@ -919,33 +1333,48 @@ export function CustomerWalletClient({
                   </div>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="wallet-reg-email"
-                    className="block text-xs font-bold text-ink"
-                  >
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-kraft-deep/70 bg-parchment/40 p-2.5 text-xs leading-relaxed text-ink-soft">
+                  <input
+                    type="checkbox"
+                    checked={regMarketingOptIn}
+                    onChange={(e) => setRegMarketingOptIn(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-cinnabar"
+                  />
+                  <span>
                     {pick(
-                      "电子邮箱（必填，自动绑定该邮箱名下优惠券）",
-                      "Email Address * (links any existing vouchers)"
+                      "接收煎饼刘的节日新品及老客专属优惠券通知（选填）。",
+                      "Receive seasonal Camden specials and exclusive loyalty vouchers (optional)."
                     )}
-                  </label>
-                  <div className="relative mt-1">
-                    <Mail
-                      className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="wallet-reg-email"
-                      type="email"
-                      required
-                      maxLength={254}
-                      autoComplete="email"
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-2.5 pr-3.5 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
-                    />
-                  </div>
+                  </span>
+                </label>
+
+                {passkeySupported && (
+                  <button
+                    type="button"
+                    disabled={passkeyLoading || authLoading}
+                    onClick={() => void handlePasskeyRegister(false)}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1a1614] px-5 py-3.5 text-sm font-extrabold text-[#f0c26e] shadow-sm transition-all hover:bg-[#2c2521] disabled:opacity-55"
+                  >
+                    {passkeyLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Fingerprint className="h-5 w-5" />
+                    )}
+                    <span>
+                      {pick(
+                        "🛡️ 用 Face ID / 指纹创建无密码账号（最安全推荐）",
+                        "🛡️ Create Passwordless Passkey Account (Recommended)"
+                      )}
+                    </span>
+                  </button>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <div className="h-px flex-1 bg-kraft-deep/70" />
+                  <span className="text-[11px] font-bold text-ink-soft">
+                    {pick("或设置 8 位以上密码注册", "Or set an 8+ char password")}
+                  </span>
+                  <div className="h-px flex-1 bg-kraft-deep/70" />
                 </div>
 
                 <div>
@@ -953,7 +1382,7 @@ export function CustomerWalletClient({
                     htmlFor="wallet-reg-password"
                     className="block text-xs font-bold text-ink"
                   >
-                    {pick("设置密码（至少 6 位）", "Password * (min 6 characters)")}
+                    {pick("设置密码（至少 8 位）", "Password * (min 8 characters)")}
                   </label>
                   <div className="relative mt-1">
                     <Lock
@@ -964,12 +1393,12 @@ export function CustomerWalletClient({
                       id="wallet-reg-password"
                       type={showRegPassword ? "text" : "password"}
                       required
-                      minLength={6}
+                      minLength={8}
                       maxLength={128}
                       autoComplete="new-password"
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder={pick("至少 6 位字母或数字", "At least 6 characters")}
+                      placeholder={pick("至少 8 位字母与数字组合", "At least 8 characters")}
                       className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-2.5 pr-11 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
                     />
                     <button
@@ -991,21 +1420,6 @@ export function CustomerWalletClient({
                   </div>
                 </div>
 
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-kraft-deep/70 bg-parchment/40 p-2.5 text-xs leading-relaxed text-ink-soft">
-                  <input
-                    type="checkbox"
-                    checked={regMarketingOptIn}
-                    onChange={(e) => setRegMarketingOptIn(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-cinnabar"
-                  />
-                  <span>
-                    {pick(
-                      "接收煎饼刘的节日新品及老客专属优惠券通知（选填）。",
-                      "Receive seasonal Camden specials and exclusive loyalty vouchers (optional)."
-                    )}
-                  </span>
-                </label>
-
                 {authError && (
                   <div
                     role="alert"
@@ -1018,7 +1432,7 @@ export function CustomerWalletClient({
 
                 <button
                   type="submit"
-                  disabled={authLoading}
+                  disabled={authLoading || passkeyLoading}
                   className="flex w-full items-center justify-center gap-2 rounded-full bg-cinnabar px-6 py-3.5 text-sm font-bold text-parchment shadow-[0_10px_24px_-6px_rgba(184,37,28,0.45)] transition-all hover:-translate-y-0.5 hover:bg-cinnabar-dark disabled:opacity-55"
                 >
                   {authLoading ? (
@@ -1027,7 +1441,7 @@ export function CustomerWalletClient({
                     <UserPlus className="h-4 w-4" />
                   )}
                   <span>
-                    {pick("创建账号并进入卡包", "Create Account & Open Wallet")}
+                    {pick("创建密码账号并进入卡包", "Create Password Account")}
                   </span>
                 </button>
               </form>
@@ -1636,145 +2050,227 @@ export function CustomerWalletClient({
         </div>
       )}
 
-      {/* ── Tab 5: Account & Password Settings ── */}
+      {/* ── Tab 5: Account, Passkeys & Password Settings ── */}
       {activeTab === "settings" && (
-        <form
-          onSubmit={(e) => void handleSaveProfile(e)}
-          className="mt-6 space-y-4 rounded-2xl border border-kraft-deep bg-white p-5 sm:p-7"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-ink">
-              {pick("个人账号与安全设置", "Account & Password Settings")}
-            </h2>
-            {wallet.hasGoogleLinked && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-jade/35 bg-[#ecfdf3] px-3 py-1 text-xs font-bold text-[#135e18]">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {pick("已绑定 Google 登录", "Google Sign-In Linked")}
-              </span>
+        <div className="mt-6 space-y-5">
+          {/* Passkeys Section */}
+          <div className="rounded-2xl border border-[#d8c4a0] bg-[#fbf6ec] p-5 sm:p-7">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1a1614] text-[#f0c26e]">
+                  <Fingerprint className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 className="text-base font-bold text-ink">
+                    {pick(
+                      "通行密钥 Passkey（Face ID / 指纹免密登录）",
+                      "Passkeys (Face ID / Touch ID)"
+                    )}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-soft">
+                    {pick(
+                      "最安全且无需记密码：密钥直接保存在您的手机或电脑安全芯片中，防钓鱼盗号。",
+                      "Phishing-resistant sign-in stored securely in your device's biometric chip."
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              {passkeySupported && (
+                <button
+                  type="button"
+                  disabled={passkeyLoading}
+                  onClick={() => void handlePasskeyRegister(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#1a1614] px-4 py-2 text-xs font-extrabold text-[#f0c26e] shadow-xs hover:bg-[#2c2521] disabled:opacity-55"
+                >
+                  {passkeyLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <KeyRound className="h-3.5 w-3.5" />
+                  )}
+                  {pick("为本设备添加 Passkey", "Add Passkey on This Device")}
+                </button>
+              )}
+            </div>
+
+            {wallet.passkeys && wallet.passkeys.length > 0 ? (
+              <div className="mt-4 divide-y divide-[#e6d2ae] rounded-xl border border-[#e6d2ae] bg-white">
+                {wallet.passkeys.map((pk) => (
+                  <div
+                    key={pk.credentialId}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-ink">{pk.deviceLabel}</p>
+                      <p className="text-[11px] text-ink-soft">
+                        {pick("添加时间", "Added")}:{" "}
+                        {formatDateTimeShort(pk.createdAt)}
+                        {pk.lastUsedAt
+                          ? ` · ${pick("最近使用", "Last used")}: ${formatDateTimeShort(pk.lastUsedAt)}`
+                          : ""}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={passkeyLoading}
+                      onClick={() => void handleDeletePasskey(pk.credentialId)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-cinnabar/30 px-2.5 py-1.5 text-[11px] font-bold text-cinnabar hover:bg-cinnabar/10 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      {pick("移除", "Remove")}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-3 text-xs font-medium text-ink-soft">
+                {pick(
+                  "暂未绑定设备 Passkey。点右上角按钮即可 1 秒绑定本机的 Face ID 或指纹。",
+                  "No Passkeys linked yet. Click above to link Face ID / Touch ID on this device."
+                )}
+              </p>
             )}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-bold text-ink">
-                {pick("绑定邮箱（不可修改）", "Account Email")}
-              </label>
-              <input
-                type="text"
-                disabled
-                value={wallet.email}
-                className="mt-1 w-full rounded-xl border border-kraft-deep bg-kraft/40 px-3.5 py-2.5 text-sm text-ink-soft"
-              />
+          <form
+            onSubmit={(e) => void handleSaveProfile(e)}
+            className="space-y-4 rounded-2xl border border-kraft-deep bg-white p-5 sm:p-7"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-ink">
+                {pick("个人账号与安全设置", "Account & Password Settings")}
+              </h2>
+              {wallet.hasGoogleLinked && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-jade/35 bg-[#ecfdf3] px-3 py-1 text-xs font-bold text-[#135e18]">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {pick("已绑定 Google 登录", "Google Sign-In Linked")}
+                </span>
+              )}
             </div>
 
-            <div>
-              <label
-                htmlFor="wallet-profile-username"
-                className="block text-xs font-bold text-ink"
-              >
-                {pick("登录用户名（3-24 位字母/数字/下划线）", "Username (3–24 chars)")}
-              </label>
-              <input
-                id="wallet-profile-username"
-                type="text"
-                maxLength={24}
-                value={profileUsername}
-                onChange={(e) => setProfileUsername(e.target.value)}
-                placeholder={pick("例如：alex_camden", "e.g. alex_camden")}
-                className="mt-1 w-full rounded-xl border border-kraft-deep bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-cinnabar"
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="wallet-profile-name"
-                className="block text-xs font-bold text-ink"
-              >
-                {pick("你的称呼", "Display Name")}
-              </label>
-              <input
-                id="wallet-profile-name"
-                type="text"
-                maxLength={80}
-                value={profileName}
-                onChange={(e) => setProfileName(e.target.value)}
-                placeholder={pick("例如：Alex / 小陈", "e.g. Alex")}
-                className="mt-1 w-full rounded-xl border border-kraft-deep bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-cinnabar"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="wallet-profile-password"
-                className="block text-xs font-bold text-ink"
-              >
-                {wallet.hasPassword
-                  ? pick(
-                      "修改登录密码（留空则保持原密码不变）",
-                      "Change Password (leave blank to keep current)"
-                    )
-                  : pick(
-                      "设置登录密码（至少 6 位，设置后可用用户名+密码登录）",
-                      "Set Password (min 6 chars, enables password login)"
-                    )}
-              </label>
-              <div className="relative mt-1">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold text-ink">
+                  {pick("绑定邮箱（不可修改）", "Account Email")}
+                </label>
                 <input
-                  id="wallet-profile-password"
-                  type={showProfilePassword ? "text" : "password"}
-                  maxLength={128}
-                  autoComplete="new-password"
-                  value={profileNewPassword}
-                  onChange={(e) => setProfileNewPassword(e.target.value)}
-                  placeholder={pick("至少 6 位字母或数字", "At least 6 characters")}
-                  className="w-full rounded-xl border border-kraft-deep bg-white py-2.5 pr-11 pl-3.5 text-sm text-ink outline-none focus:border-cinnabar"
+                  type="text"
+                  disabled
+                  value={wallet.email}
+                  className="mt-1 w-full rounded-xl border border-kraft-deep bg-kraft/40 px-3.5 py-2.5 text-sm text-ink-soft"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowProfilePassword((prev) => !prev)}
-                  aria-label={
-                    showProfilePassword
-                      ? pick("隐藏密码", "Hide password")
-                      : pick("显示密码", "Show password")
-                  }
-                  className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink"
+              </div>
+
+              <div>
+                <label
+                  htmlFor="wallet-profile-username"
+                  className="block text-xs font-bold text-ink"
                 >
-                  {showProfilePassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
+                  {pick("登录用户名（3-24 位字母/数字/下划线）", "Username (3–24 chars)")}
+                </label>
+                <input
+                  id="wallet-profile-username"
+                  type="text"
+                  maxLength={24}
+                  value={profileUsername}
+                  onChange={(e) => setProfileUsername(e.target.value)}
+                  placeholder={pick("例如：alex_camden", "e.g. alex_camden")}
+                  className="mt-1 w-full rounded-xl border border-kraft-deep bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-cinnabar"
+                />
               </div>
             </div>
-          </div>
 
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-kraft-deep/80 bg-parchment/50 p-3.5 text-xs leading-relaxed text-ink">
-            <input
-              type="checkbox"
-              checked={profileOptIn}
-              onChange={(e) => setProfileOptIn(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-cinnabar"
-            />
-            <span>
-              {pick(
-                "接收煎饼刘的节日限定口味上新与老客专属福利券通知（可随时取消）。",
-                "Receive seasonal Camden specials and exclusive loyalty voucher drops."
-              )}
-            </span>
-          </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="wallet-profile-name"
+                  className="block text-xs font-bold text-ink"
+                >
+                  {pick("你的称呼", "Display Name")}
+                </label>
+                <input
+                  id="wallet-profile-name"
+                  type="text"
+                  maxLength={80}
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  placeholder={pick("例如：Alex / 小陈", "e.g. Alex")}
+                  className="mt-1 w-full rounded-xl border border-kraft-deep bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-cinnabar"
+                />
+              </div>
 
-          <button
-            type="submit"
-            disabled={savingProfile}
-            className="inline-flex items-center gap-2 rounded-full bg-cinnabar px-6 py-3 text-xs font-extrabold text-parchment shadow-sm hover:bg-cinnabar-dark disabled:opacity-55 sm:text-sm"
-          >
-            {savingProfile && <Loader2 className="h-4 w-4 animate-spin" />}
-            {pick("保存设置", "Save Settings")}
-          </button>
-        </form>
+              <div>
+                <label
+                  htmlFor="wallet-profile-password"
+                  className="block text-xs font-bold text-ink"
+                >
+                  {wallet.hasPassword
+                    ? pick(
+                        "修改登录密码（至少 8 位，留空保持不变）",
+                        "Change Password (min 8 chars, blank to keep)"
+                      )
+                    : pick(
+                        "设置登录密码（至少 8 位，设置后可用用户名+密码登录）",
+                        "Set Password (min 8 chars, enables password login)"
+                      )}
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    id="wallet-profile-password"
+                    type={showProfilePassword ? "text" : "password"}
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={profileNewPassword}
+                    onChange={(e) => setProfileNewPassword(e.target.value)}
+                    placeholder={pick("至少 8 位字母与数字组合", "At least 8 characters")}
+                    className="w-full rounded-xl border border-kraft-deep bg-white py-2.5 pr-11 pl-3.5 text-sm text-ink outline-none focus:border-cinnabar"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowProfilePassword((prev) => !prev)}
+                    aria-label={
+                      showProfilePassword
+                        ? pick("隐藏密码", "Hide password")
+                        : pick("显示密码", "Show password")
+                    }
+                    className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink"
+                  >
+                    {showProfilePassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-kraft-deep/80 bg-parchment/50 p-3.5 text-xs leading-relaxed text-ink">
+              <input
+                type="checkbox"
+                checked={profileOptIn}
+                onChange={(e) => setProfileOptIn(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-cinnabar"
+              />
+              <span>
+                {pick(
+                  "接收煎饼刘的节日限定口味上新与老客专属福利券通知（可随时取消）。",
+                  "Receive seasonal Camden specials and exclusive loyalty voucher drops."
+                )}
+              </span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="inline-flex items-center gap-2 rounded-full bg-cinnabar px-6 py-3 text-xs font-extrabold text-parchment shadow-sm hover:bg-cinnabar-dark disabled:opacity-55 sm:text-sm"
+            >
+              {savingProfile && <Loader2 className="h-4 w-4 animate-spin" />}
+              {pick("保存设置", "Save Settings")}
+            </button>
+          </form>
+        </div>
       )}
     </div>
   );

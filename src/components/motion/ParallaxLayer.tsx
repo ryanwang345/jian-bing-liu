@@ -50,7 +50,10 @@ export function ParallaxLayer({
       }
     };
 
-    update();
+    // Defer initial geometry read to the next animation frame when already scrolled
+    if (window.scrollY > 0) {
+      rafId = window.requestAnimationFrame(update);
+    }
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
 

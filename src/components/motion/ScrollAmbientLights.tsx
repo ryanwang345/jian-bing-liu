@@ -54,7 +54,9 @@ export function ScrollAmbientLights({
       }
     };
 
-    update();
+    if (window.scrollY > 0) {
+      rafId = window.requestAnimationFrame(update);
+    }
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
 

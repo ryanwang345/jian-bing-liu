@@ -106,7 +106,7 @@ export function HomeView({
               <div className="grid grid-cols-1 items-center gap-7 sm:gap-9 lg:grid-cols-12 lg:gap-12">
                 {/* Text Column */}
                 <div
-                  className={`animate-fade-up min-w-0 lg:col-span-5 ${heroTextOrderClass}`}
+                  className={`min-w-0 lg:col-span-5 ${heroTextOrderClass}`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <a
@@ -286,13 +286,13 @@ export function HomeView({
 
                 {/* Photo Bento Column */}
                 <div
-                  className={`animate-fade-up-delay-1 min-w-0 lg:col-span-7 ${heroMediaOrderClass}`}
+                  className={`min-w-0 lg:col-span-7 ${heroMediaOrderClass}`}
                 >
                   <div className="grid min-w-0 gap-3.5 sm:gap-4">
                     <ParallaxLayer offset={-10}>
                       <Link
                         href="/menu"
-                        className="animate-hero-media group relative isolate block aspect-[16/10] w-full overflow-hidden rounded-[28px] border-2 border-white/95 bg-[#1a1614] shadow-xl ring-1 ring-kraft-deep/80"
+                        className="group relative isolate block aspect-[16/10] w-full overflow-hidden rounded-[28px] border-2 border-white/95 bg-[#1a1614] shadow-xl ring-1 ring-kraft-deep/80"
                       >
                         <Image
                           src={home.hero.mainPhoto}
@@ -300,7 +300,8 @@ export function HomeView({
                           fill
                           priority
                           fetchPriority="high"
-                          sizes="(max-width: 1024px) calc(100vw - 2rem), 56vw"
+                          quality={72}
+                          sizes="(max-width: 640px) 320px, (max-width: 1024px) calc(100vw - 2rem), 56vw"
                           className="object-cover transition-transform duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
                         />
 
@@ -334,7 +335,9 @@ export function HomeView({
                           src={home.hero.subPhotoLeft}
                           alt={t(home.hero.subPhotoLeftTitle)}
                           fill
-                          sizes="(max-width: 1024px) 48vw, 28vw"
+                          fetchPriority="low"
+                          quality={64}
+                          sizes="(max-width: 640px) 44vw, (max-width: 1024px) 44vw, 28vw"
                           className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                         />
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#1a1614]/88 via-[#1a1614]/35 to-transparent px-3.5 pt-10 pb-3 text-white">
@@ -355,7 +358,9 @@ export function HomeView({
                           src={home.hero.subPhotoRight}
                           alt={t(home.hero.subPhotoRightTitle)}
                           fill
-                          sizes="(max-width: 1024px) 48vw, 28vw"
+                          fetchPriority="low"
+                          quality={64}
+                          sizes="(max-width: 640px) 44vw, (max-width: 1024px) 44vw, 28vw"
                           className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                         />
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#1a1614]/88 via-[#1a1614]/35 to-transparent px-3.5 pt-10 pb-3 text-white">
@@ -379,19 +384,20 @@ export function HomeView({
         return (
           <section
             key="infoStrip"
+            aria-label={pick("门店地址与营业时间", "Store location and opening hours")}
             className="border-b border-kraft-deep/75 bg-parchment px-4 py-6 sm:px-6 lg:px-8"
           >
-            <dl className="mx-auto grid max-w-6xl grid-cols-1 gap-4 rounded-2xl border border-kraft-deep/85 bg-white/90 px-5 py-4 shadow-xs sm:grid-cols-3 sm:divide-x sm:divide-kraft-deep/70 sm:px-6">
-              <div className="flex items-start gap-3">
+            <ul className="mx-auto grid max-w-6xl grid-cols-1 gap-4 rounded-2xl border border-kraft-deep/85 bg-white/90 px-5 py-4 shadow-xs sm:grid-cols-3 sm:divide-x sm:divide-kraft-deep/70 sm:px-6">
+              <li className="flex items-start gap-3">
                 <MapPin
                   className="mt-0.5 h-4 w-4 shrink-0 text-cinnabar"
                   aria-hidden="true"
                 />
                 <div>
-                  <dt className="text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
+                  <p className="text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
                     {pick("门店地址 · 点击导航", "Location · Tap for Map")}
-                  </dt>
-                  <dd className="mt-0.5 text-sm font-semibold text-ink">
+                  </p>
+                  <p className="mt-0.5 text-sm font-semibold text-ink">
                     <a
                       href={store.googleMapsUrl}
                       target="_blank"
@@ -400,57 +406,57 @@ export function HomeView({
                     >
                       {store.street}, {store.locality} {store.postalCode}
                     </a>
-                  </dd>
+                  </p>
                 </div>
-              </div>
+              </li>
 
-              <div className="flex items-start gap-3 sm:pl-6">
+              <li className="flex items-start gap-3 sm:pl-6">
                 <Clock
                   className="mt-0.5 h-4 w-4 shrink-0 text-cinnabar"
                   aria-hidden="true"
                 />
                 <div>
-                  <dt className="text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
+                  <p className="text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
                     {pick("营业时间", "Opening Hours")}
-                  </dt>
-                  <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
+                  </p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
                     {isZh
                       ? zhText(store.hoursSummaryZh)
                       : store.hoursSummaryEn}
-                  </dd>
+                  </p>
                 </div>
-              </div>
+              </li>
 
-              <div className="flex items-start gap-3 sm:pl-6">
+              <li className="flex items-start gap-3 sm:pl-6">
                 <Phone
                   className="mt-0.5 h-4 w-4 shrink-0 text-cinnabar"
                   aria-hidden="true"
                 />
                 <div>
-                  <dt className="text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
+                  <p className="text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
                     {pick(
                       "外带自取 · 无接触配送（不提供堂食）",
                       "Takeaway & Delivery Only"
                     )}
-                  </dt>
-                  <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
+                  </p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
                     <a
                       href={phoneHref}
                       className="transition-colors hover:text-cinnabar"
                     >
                       {store.phoneDisplay}
                     </a>
-                  </dd>
+                  </p>
                 </div>
-              </div>
-            </dl>
+              </li>
+            </ul>
           </section>
         );
 
       case "ticker":
         if (!home.tickerItems || home.tickerItems.length === 0) return null;
         return (
-          <div
+          <section
             key="ticker"
             aria-label={pick("招牌食材与美味亮点", "Fresh kitchen highlights")}
             className="ticker-group overflow-hidden border-b border-kraft-deep/85 bg-kraft/80 py-3 text-ink-soft"
@@ -479,7 +485,7 @@ export function HomeView({
                 </div>
               ))}
             </div>
-          </div>
+          </section>
         );
 
       case "featuredMenu":
@@ -531,7 +537,8 @@ export function HomeView({
                               item.imageAlt ? t(item.imageAlt) : t(item.name)
                             }
                             fill
-                            sizes="(max-width: 640px) calc(100vw - 2rem), (max-width: 1024px) 46vw, 356px"
+                            quality={65}
+                            sizes="(max-width: 640px) 320px, (max-width: 1024px) 46vw, 356px"
                             className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                           />
                           {item.price && (
@@ -884,7 +891,10 @@ export function HomeView({
                   >
                     <Image
                       src={photo.src}
-                      alt={t(photo.label)}
+                      alt={pick(
+                        `${t(photo.label)} — 煎饼刘 Camden 实拍`,
+                        `Freshly made ${t(photo.label)} at Jian Bing Liu Camden`
+                      )}
                       fill
                       sizes="(max-width: 640px) 50vw, 25vw"
                       className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"

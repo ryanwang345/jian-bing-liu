@@ -11,7 +11,6 @@ import {
 } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import QRCode from "qrcode";
 import {
   ArrowRight,
   Check,
@@ -19,7 +18,6 @@ import {
   Copy,
   Download,
   Gift,
-  KeyRound,
   Loader2,
   Mail,
   ShieldCheck,
@@ -73,7 +71,6 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [pin, setPin] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -202,7 +199,7 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
 
     const timer = window.setTimeout(() => {
       setModalOpen(true);
-    }, 380);
+    }, 2400);
 
     return () => {
       window.clearTimeout(timer);
@@ -253,11 +250,14 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
     const redeemUrl = `${origin}/admin/coupons?code=${encodeURIComponent(claimed.couponCode)}`;
 
     let cancelled = false;
-    void QRCode.toDataURL(redeemUrl, {
-      width: 240,
-      margin: 2,
-      color: { dark: "#1c1816", light: "#ffffff" },
-    })
+    void import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(redeemUrl, {
+          width: 240,
+          margin: 2,
+          color: { dark: "#1c1816", light: "#ffffff" },
+        })
+      )
       .then((url) => {
         if (!cancelled) setQrDataUrl(url);
       })
@@ -305,7 +305,6 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify({
           name: name.trim(),
           email: email.trim(),
-          pin: pin.trim() || undefined,
           marketingOptIn,
           website: honeypot,
         }),
@@ -528,51 +527,22 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
                     />
                   </div>
 
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor="coupon-customer-name"
-                        className="block text-xs font-semibold text-ink"
-                      >
-                        {pick("称呼（选填）", "Name (optional)")}
-                      </label>
-                      <input
-                        id="coupon-customer-name"
-                        type="text"
-                        maxLength={80}
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder={pick("如：Alex / 小陈", "e.g. Alex")}
-                        className="mt-1 w-full rounded-xl border border-kraft-deep bg-white px-3 py-2.5 text-sm text-ink outline-none transition-colors focus:border-cinnabar"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="coupon-customer-pin"
-                        className="block text-xs font-semibold text-ink"
-                      >
-                        {pick("备用数字密码（选填4-8位）", "Quick PIN (optional, 4–8 digits)")}
-                      </label>
-                      <div className="relative mt-1">
-                        <KeyRound
-                          className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft"
-                          aria-hidden="true"
-                        />
-                        <input
-                          id="coupon-customer-pin"
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={8}
-                          value={pin}
-                          onChange={(e) =>
-                            setPin(e.target.value.replace(/[^\d]/g, ""))
-                          }
-                          placeholder={pick("如手机后4位", "e.g. 8866")}
-                          className="w-full rounded-xl border border-kraft-deep bg-white py-2.5 pr-3 pl-8 font-mono text-sm text-ink outline-none transition-colors focus:border-cinnabar"
-                        />
-                      </div>
-                    </div>
+                  <div>
+                    <label
+                      htmlFor="coupon-customer-name"
+                      className="block text-xs font-semibold text-ink"
+                    >
+                      {pick("称呼（选填）", "Name (optional)")}
+                    </label>
+                    <input
+                      id="coupon-customer-name"
+                      type="text"
+                      maxLength={80}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={pick("如：Alex / 小陈", "e.g. Alex")}
+                      className="mt-1 w-full rounded-xl border border-kraft-deep bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-cinnabar"
+                    />
                   </div>
 
                   <div>

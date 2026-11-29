@@ -99,6 +99,13 @@ export interface StampActivityLogRecord {
   createdAt: string;
 }
 
+export interface CustomerPasskeyRecord {
+  credentialId: string;
+  deviceLabel: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 export interface CustomerWalletSnapshot {
   email: string;
   normalizedEmail: string;
@@ -106,7 +113,9 @@ export interface CustomerWalletSnapshot {
   customerName: string;
   hasPassword: boolean;
   hasGoogleLinked: boolean;
+  hasPasskey: boolean;
   hasPin: boolean;
+  passkeys: CustomerPasskeyRecord[];
   marketingOptIn: boolean;
   coupons: WelcomeCouponRecord[];
   activities: CouponActivityLogRecord[];
@@ -517,6 +526,32 @@ async function ensureCouponsSchema(db: MenuDb): Promise<void> {
     await db
       .prepare(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_wallet_google_sub ON customer_wallet_accounts(google_sub) WHERE google_sub IS NOT NULL"
+      )
+      .run();
+  } catch {
+    // Index already exists
+  }
+
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS customer_passkeys (
+        credential_id TEXT PRIMARY KEY,
+        normalized_email TEXT NOT NULL,
+        public_key_jwk TEXT NOT NULL,
+        alg INTEGER NOT NULL DEFAULT -7,
+        counter INTEGER NOT NULL DEFAULT 0,
+        transports TEXT NOT NULL DEFAULT '[]',
+        device_label TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        last_used_at TEXT
+      )`
+    )
+    .run();
+
+  try {
+    await db
+      .prepare(
+        "CREATE INDEX IF NOT EXISTS idx_customer_passkeys_email ON customer_passkeys(normalized_email)"
       )
       .run();
   } catch {
@@ -2513,7 +2548,7 @@ export async function getCustomerWalletSnapshot(
   const customerName =
     accountRow?.customer_name || coupons[0]?.customerName || "";
 
-  const [stampCard, stampLogRows] = await Promise.all([
+  const [stampCard, stampLogRows, passkeyRows] = await Promise.all([
     ensureCustomerStampCard(db, normalizedEmail, displayEmail, customerName),
     db
       .prepare(
@@ -2521,7 +2556,27 @@ export async function getCustomerWalletSnapshot(
       )
       .bind(normalizedEmail)
       .all<RawStampLogRow>(),
+    db
+      .prepare(
+        "SELECT credential_id, device_label, created_at, last_used_at FROM customer_passkeys WHERE normalized_email = ? ORDER BY created_at DESC"
+      )
+      .bind(normalizedEmail)
+      .all<{
+        credential_id: string;
+        device_label: string;
+        created_at: string;
+        last_used_at: string | null;
+      }>(),
   ]);
+
+  const passkeys: CustomerPasskeyRecord[] = (passkeyRows.results ?? []).map(
+    (pk) => ({
+      credentialId: pk.credential_id,
+      deviceLabel: pk.device_label || "Passkey",
+      createdAt: pk.created_at,
+      lastUsedAt: pk.last_used_at,
+    })
+  );
 
   return {
     email: displayEmail,
@@ -2530,7 +2585,9 @@ export async function getCustomerWalletSnapshot(
     customerName,
     hasPassword: Boolean(accountRow?.password_hash),
     hasGoogleLinked: Boolean(accountRow?.google_sub),
+    hasPasskey: passkeys.length > 0,
     hasPin: Boolean(accountRow?.pin_hash),
+    passkeys,
     marketingOptIn: optInFallback,
     coupons,
     activities: (activityRows.results ?? []).map(toActivityLogRecord),
@@ -2598,12 +2655,12 @@ export async function registerCustomerAccount(input: {
   }
 
   const password = input.password;
-  if (typeof password !== "string" || password.length < 6 || password.length > 128) {
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
     return {
       ok: false,
       status: 400,
-      messageZh: "登录密码至少需要 6 位字符。",
-      messageEn: "Password must be at least 6 characters long.",
+      messageZh: "为保证安全，登录密码至少需要 8 位字符。",
+      messageEn: "For security, password must be at least 8 characters long.",
     };
   }
 
@@ -2642,13 +2699,13 @@ export async function registerCustomerAccount(input: {
     };
   }
 
-  if (existingAccount && (existingAccount.password_hash || existingAccount.google_sub)) {
+  if (existingAccount) {
     return {
       ok: false,
       status: 409,
-      messageZh: "该邮箱已注册账号，请直接登录或使用 Google 账号登录。",
+      messageZh: "该邮箱已存在账号记录，请直接登录（或使用 Google / Passkey 登录）。",
       messageEn:
-        "An account already exists for this email. Please sign in instead.",
+        "An account already exists for this email. Please sign in directly.",
     };
   }
 
@@ -2795,23 +2852,14 @@ export async function authenticateCustomerAccount(input: {
   let matched = false;
   if (accountRow.password_hash) {
     matched = await verifyCustomerPassword(password, accountRow.password_hash);
-  } else if (accountRow.pin_hash) {
-    // Seamless upgrade for earlier customers who had a 4-8 digit PIN
-    const pinCheck = normalizeCustomerPin(password);
-    if (pinCheck) {
-      const legacyHash = await hashCustomerPin(
-        accountRow.normalized_email,
-        pinCheck
-      );
-      matched = legacyHash === accountRow.pin_hash;
-    }
-  } else if (accountRow.google_sub) {
+  } else {
     return {
       ok: false,
       status: 400,
-      messageZh: "该账号此前通过 Google 快捷登录，请点击上方「Google 账号登录」按钮。",
+      messageZh:
+        "该账号已启用免密登录（Passkey 通行密钥或 Google 账号），请使用上方快捷登录按钮。",
       messageEn:
-        "This account uses Google Sign-In. Please click Continue with Google above.",
+        "This account uses passwordless sign-in (Passkey or Google). Please use the buttons above.",
     };
   }
 
@@ -2977,11 +3025,11 @@ export async function updateCustomerWalletProfile(
 
   let newPasswordHash: string | null = null;
   if (typeof input.newPassword === "string" && input.newPassword !== "") {
-    if (input.newPassword.length < 6 || input.newPassword.length > 128) {
+    if (input.newPassword.length < 8 || input.newPassword.length > 128) {
       return {
         ok: false,
-        messageZh: "新密码至少需要 6 位字符。",
-        messageEn: "Password must be at least 6 characters.",
+        messageZh: "为保证安全，新密码至少需要 8 位字符。",
+        messageEn: "Password must be at least 8 characters.",
       };
     }
     newPasswordHash = await hashCustomerPassword(input.newPassword);
@@ -3039,4 +3087,265 @@ export async function updateCustomerWalletProfile(
   }
 
   return { ok: true, wallet: updated };
+}
+
+export async function checkPasskeyAccountEligibility(input: {
+  normalizedEmail: string;
+  normalizedUsername?: string;
+  clientIp?: string | null;
+}): Promise<
+  | { ok: true }
+  | { ok: false; status: number; messageZh: string; messageEn: string }
+> {
+  const ipHash = await hashClientIp(input.clientIp);
+  if (
+    !checkSlidingWindow(
+      authIpBurstTracker,
+      ipHash,
+      AUTH_WINDOW_MS,
+      AUTH_MAX_IP_ATTEMPTS,
+      true
+    )
+  ) {
+    return {
+      ok: false,
+      status: 429,
+      messageZh: "请求过于频繁，请过 15 分钟再试。",
+      messageEn: "Too many attempts. Please wait 15 minutes and try again.",
+    };
+  }
+
+  const db = await getMenuDb();
+  if (!db) {
+    return {
+      ok: false,
+      status: 503,
+      messageZh: "数据库暂未连接，请稍后再试。",
+      messageEn: "Service temporarily unavailable.",
+    };
+  }
+  await ensureCouponsSchema(db);
+
+  const existingByEmail = await db
+    .prepare(
+      "SELECT normalized_email FROM customer_wallet_accounts WHERE normalized_email = ?"
+    )
+    .bind(input.normalizedEmail)
+    .first<{ normalized_email: string }>();
+
+  if (existingByEmail) {
+    return {
+      ok: false,
+      status: 409,
+      messageZh: "该邮箱已有账号记录，请先登录该账号后再在设置页绑定 Passkey。",
+      messageEn:
+        "An account already exists for this email. Sign in first, then add a Passkey in Settings.",
+    };
+  }
+
+  if (input.normalizedUsername) {
+    const existingByUser = await db
+      .prepare(
+        "SELECT normalized_email FROM customer_wallet_accounts WHERE normalized_username = ?"
+      )
+      .bind(input.normalizedUsername)
+      .first<{ normalized_email: string }>();
+    if (existingByUser) {
+      return {
+        ok: false,
+        status: 409,
+        messageZh: "该用户名已被占用，请更换一个。",
+        messageEn: "That username is already taken.",
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+export async function registerPasskeyCredentialForAccount(input: {
+  requireNewAccount: boolean;
+  email: string;
+  normalizedEmail: string;
+  username?: string;
+  customerName?: string;
+  marketingOptIn: boolean;
+  credentialId: string;
+  publicKeyJwk: string;
+  alg: number;
+  counter: number;
+  transports: string[];
+  deviceLabel: string;
+}): Promise<
+  | { ok: true; wallet: CustomerWalletSnapshot }
+  | { ok: false; status: number; messageZh: string; messageEn: string }
+> {
+  const db = await getMenuDb();
+  if (!db) {
+    return {
+      ok: false,
+      status: 503,
+      messageZh: "数据库暂未连接，请稍后再试。",
+      messageEn: "Service temporarily unavailable.",
+    };
+  }
+  await ensureCouponsSchema(db);
+
+  if (input.requireNewAccount) {
+    const existing = await db
+      .prepare(
+        "SELECT normalized_email FROM customer_wallet_accounts WHERE normalized_email = ?"
+      )
+      .bind(input.normalizedEmail)
+      .first<{ normalized_email: string }>();
+    if (existing) {
+      return {
+        ok: false,
+        status: 409,
+        messageZh: "该邮箱已有账号，请先登录后再绑定 Passkey。",
+        messageEn: "Account already exists. Please sign in first.",
+      };
+    }
+
+    const cleanName = (input.customerName ?? "").trim().slice(0, 80);
+    const parsedU = input.username
+      ? normalizeCustomerUsername(input.username)
+      : null;
+
+    await db
+      .prepare(
+        `INSERT INTO customer_wallet_accounts (
+           normalized_email, email, username, normalized_username, customer_name, marketing_opt_in, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
+      )
+      .bind(
+        input.normalizedEmail,
+        input.email.trim().slice(0, 254),
+        parsedU ? parsedU.username : null,
+        parsedU ? parsedU.normalized : null,
+        cleanName,
+        input.marketingOptIn ? 1 : 0
+      )
+      .run();
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO customer_passkeys (
+         credential_id, normalized_email, public_key_jwk, alg, counter, transports, device_label, created_at, last_used_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+       ON CONFLICT(credential_id) DO UPDATE SET
+         public_key_jwk = excluded.public_key_jwk,
+         alg = excluded.alg,
+         counter = excluded.counter,
+         transports = excluded.transports,
+         device_label = excluded.device_label,
+         last_used_at = datetime('now')`
+    )
+    .bind(
+      input.credentialId,
+      input.normalizedEmail,
+      input.publicKeyJwk,
+      input.alg,
+      input.counter,
+      JSON.stringify(input.transports.slice(0, 8)),
+      input.deviceLabel.slice(0, 64)
+    )
+    .run();
+
+  const wallet = await getCustomerWalletSnapshot(input.normalizedEmail);
+  if (!wallet) {
+    return {
+      ok: false,
+      status: 500,
+      messageZh: "保存通行密钥后加载卡包失败，请重试。",
+      messageEn: "Saved passkey but failed to load wallet.",
+    };
+  }
+  return { ok: true, wallet };
+}
+
+export async function findPasskeyRecord(credentialId: string): Promise<{
+  credential_id: string;
+  normalized_email: string;
+  public_key_jwk: string;
+  alg: number;
+  counter: number;
+} | null> {
+  const db = await getMenuDb();
+  if (!db) return null;
+  await ensureCouponsSchema(db);
+  return db
+    .prepare(
+      "SELECT credential_id, normalized_email, public_key_jwk, alg, counter FROM customer_passkeys WHERE credential_id = ?"
+    )
+    .bind(credentialId)
+    .first<{
+      credential_id: string;
+      normalized_email: string;
+      public_key_jwk: string;
+      alg: number;
+      counter: number;
+    }>();
+}
+
+export async function recordPasskeyUsageAndLoadWallet(
+  credentialId: string,
+  newCounter: number
+): Promise<CustomerWalletSnapshot | null> {
+  const db = await getMenuDb();
+  if (!db) return null;
+  await ensureCouponsSchema(db);
+
+  const row = await db
+    .prepare(
+      "SELECT normalized_email FROM customer_passkeys WHERE credential_id = ?"
+    )
+    .bind(credentialId)
+    .first<{ normalized_email: string }>();
+  if (!row) return null;
+
+  await db
+    .prepare(
+      "UPDATE customer_passkeys SET counter = ?, last_used_at = datetime('now') WHERE credential_id = ?"
+    )
+    .bind(newCounter, credentialId)
+    .run();
+
+  return getCustomerWalletSnapshot(row.normalized_email);
+}
+
+export async function deleteCustomerPasskey(
+  normalizedEmail: string,
+  credentialId: string
+): Promise<
+  | { ok: true; wallet: CustomerWalletSnapshot }
+  | { ok: false; messageZh: string; messageEn: string }
+> {
+  const db = await getMenuDb();
+  if (!db) {
+    return {
+      ok: false,
+      messageZh: "数据库暂未连接。",
+      messageEn: "Database unavailable.",
+    };
+  }
+  await ensureCouponsSchema(db);
+
+  await db
+    .prepare(
+      "DELETE FROM customer_passkeys WHERE credential_id = ? AND normalized_email = ?"
+    )
+    .bind(credentialId, normalizedEmail)
+    .run();
+
+  const wallet = await getCustomerWalletSnapshot(normalizedEmail);
+  if (!wallet) {
+    return {
+      ok: false,
+      messageZh: "账号加载失败。",
+      messageEn: "Could not load account.",
+    };
+  }
+  return { ok: true, wallet };
 }

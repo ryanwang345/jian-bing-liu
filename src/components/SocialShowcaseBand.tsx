@@ -553,10 +553,10 @@ export function SocialShowcaseBand({ posts }: { posts: SocialPost[] }) {
                       href={post.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className={`apple-card group relative flex h-[440px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-kraft-deep/85 bg-white shadow-sm hover:border-[#FF2442]/50 hover:shadow-xl sm:h-[460px] lg:h-[430px] xl:h-[500px] ${cardWidth}`}
+                      className={`apple-card group relative flex h-[440px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-kraft-deep/85 bg-white shadow-sm hover:border-[#C8102E]/50 hover:shadow-xl sm:h-[460px] lg:h-[430px] xl:h-[500px] ${cardWidth}`}
                     >
                       <div className="flex items-center justify-between gap-2 border-b border-kraft-deep/60 bg-[#FF2442]/[0.06] px-4 py-2.5">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FF2442]">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#C8102E]">
                           <SocialIcon platform="rednote" className="h-3.5 w-3.5" />
                           {t(post.postType)}
                         </span>
@@ -573,7 +573,7 @@ export function SocialShowcaseBand({ posts }: { posts: SocialPost[] }) {
                           sizes="345px"
                           className="object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                         />
-                        <span className="absolute right-3 bottom-3 rounded-full bg-[#FF2442] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm">
+                        <span className="absolute right-3 bottom-3 rounded-full bg-[#C8102E] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm">
                           {pick("小红书原图实拍", "Real RedNote Note")}
                         </span>
                       </div>
@@ -586,14 +586,14 @@ export function SocialShowcaseBand({ posts }: { posts: SocialPost[] }) {
                           <SocialIcon platform="rednote" className="h-20 w-20" />
                         </span>
                         <div className="relative z-10">
-                          <h4 className="font-display text-base font-bold text-ink transition-colors group-hover:text-[#FF2442]">
+                          <h4 className="font-display text-base font-bold text-ink transition-colors group-hover:text-[#C8102E]">
                             {t(post.title)}
                           </h4>
                           <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-ink-muted">
                             {t(post.caption)}
                           </p>
                         </div>
-                        <span className="relative z-10 inline-flex items-center gap-1.5 text-xs font-semibold text-[#FF2442]">
+                        <span className="relative z-10 inline-flex items-center gap-1.5 text-xs font-semibold text-[#C8102E]">
                           {actionLabel(post.platform)}
                           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                         </span>
@@ -615,15 +615,15 @@ export function SocialShowcaseBand({ posts }: { posts: SocialPost[] }) {
                     <div
                       className={`flex items-center justify-between gap-2 border-b border-kraft-deep/60 px-4 py-3 ${
                         isFantuan
-                          ? "bg-[#0EA5A4]/[0.09] text-[#0D7B7A]"
-                          : "bg-[#FF4500]/[0.07] text-[#C83700]"
+                          ? "bg-[#0EA5A4]/[0.08] text-[#096160]"
+                          : "bg-[#FF4500]/[0.07] text-[#B33100]"
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold">
                         <SocialIcon platform={post.platform} className="h-4 w-4" />
                         {t(post.postType)}
                       </span>
-                      <span className="text-[11px] font-semibold opacity-85">
+                      <span className="text-[11px] font-semibold">
                         {post.handle}
                       </span>
                     </div>
@@ -640,7 +640,7 @@ export function SocialShowcaseBand({ posts }: { posts: SocialPost[] }) {
 
                       <div className="relative z-10">
                         {post.id === "fantuan-camden-store" && isFantuan && post.highlights && (
-                          <div className="mb-3 inline-flex items-center gap-1 rounded-full bg-[#0EA5A4]/12 px-3 py-1 text-xs font-bold text-[#0D7B7A]">
+                          <div className="mb-3 inline-flex items-center gap-1 rounded-full bg-[#0EA5A4]/10 px-3 py-1 text-xs font-bold text-[#096160]">
                             <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                             <span>4.5 ★ Fantuan Camden</span>
                           </div>

@@ -5,6 +5,7 @@ import { getRuntimeEnv } from "@/lib/runtime-env";
 export const CUSTOMER_WALLET_COOKIE_NAME = "jbl_customer_wallet";
 export const CUSTOMER_WALLET_SIGNED_OUT_COOKIE = "jbl_wallet_signed_out";
 export const GOOGLE_OAUTH_STATE_COOKIE = "jbl_google_oauth_state";
+export const PASSKEY_CHALLENGE_COOKIE = "jbl_passkey_challenge";
 export const CUSTOMER_WALLET_MAX_AGE_SEC = 90 * 24 * 60 * 60; // 90 days
 
 export interface CustomerWalletSession {
@@ -160,7 +161,7 @@ export async function hashCustomerPin(
 }
 
 /**
- * PBKDF2-HMAC-SHA256 salted password hashing formatted as `pbkdf2$<saltHex>$<hashHex>`.
+ * PBKDF2-HMAC-SHA256 salted password hashing (100,000 iterations) formatted as `pbkdf2_100k$<saltHex>$<hashHex>`.
  */
 export async function hashCustomerPassword(password: string): Promise<string> {
   const saltBytes = new Uint8Array(16);
@@ -180,7 +181,7 @@ export async function hashCustomerPassword(password: string): Promise<string> {
     {
       name: "PBKDF2",
       salt: new TextEncoder().encode(`jbl-pw-v1:${saltHex}`),
-      iterations: 50000,
+      iterations: 100000,
       hash: "SHA-256",
     },
     keyMaterial,
@@ -190,7 +191,7 @@ export async function hashCustomerPassword(password: string): Promise<string> {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 
-  return `pbkdf2$${saltHex}$${hashHex}`;
+  return `pbkdf2_100k$${saltHex}$${hashHex}`;
 }
 
 export async function verifyCustomerPassword(
@@ -198,9 +199,11 @@ export async function verifyCustomerPassword(
   storedHash: string
 ): Promise<boolean> {
   const parts = storedHash.split("$");
-  if (parts.length !== 3 || parts[0] !== "pbkdf2") return false;
-  const [, saltHex, expectedHex] = parts;
-  if (!saltHex || !expectedHex) return false;
+  if (parts.length !== 3) return false;
+  const [scheme, saltHex, expectedHex] = parts;
+  const iterations =
+    scheme === "pbkdf2_100k" ? 100000 : scheme === "pbkdf2" ? 50000 : 0;
+  if (!iterations || !saltHex || !expectedHex) return false;
 
   const keyMaterial = await crypto.subtle.importKey(
     "raw",
@@ -213,7 +216,7 @@ export async function verifyCustomerPassword(
     {
       name: "PBKDF2",
       salt: new TextEncoder().encode(`jbl-pw-v1:${saltHex}`),
-      iterations: 50000,
+      iterations,
       hash: "SHA-256",
     },
     keyMaterial,

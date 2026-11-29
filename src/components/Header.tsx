@@ -62,12 +62,15 @@ function LanguageToggle() {
   }, [activeIndex]);
 
   useEffect(() => {
-    measurePill();
-  }, [measurePill]);
+    if (spinCount === 0) return;
+    const id = window.requestAnimationFrame(measurePill);
+    return () => window.cancelAnimationFrame(id);
+  }, [measurePill, spinCount]);
 
   useEffect(() => {
-    window.addEventListener("resize", measurePill);
-    return () => window.removeEventListener("resize", measurePill);
+    const onResize = () => window.requestAnimationFrame(measurePill);
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => window.removeEventListener("resize", onResize);
   }, [measurePill]);
 
   const handleSelect = (code: "en" | "zh" | "zh-Hant") => {
@@ -167,16 +170,20 @@ export function Header() {
     });
   }, [activeNavIndex]);
 
+  const initialNavRef = useRef(true);
+
   useEffect(() => {
-    measureActiveNav();
+    if (initialNavRef.current) {
+      initialNavRef.current = false;
+      return;
+    }
+    const id = window.requestAnimationFrame(measureActiveNav);
+    return () => window.cancelAnimationFrame(id);
   }, [measureActiveNav, locale]);
 
   useEffect(() => {
-    const onResize = () => measureActiveNav();
-    window.addEventListener("resize", onResize);
-    if (document.fonts && typeof document.fonts.ready?.then === "function") {
-      document.fonts.ready.then(measureActiveNav).catch(() => {});
-    }
+    const onResize = () => window.requestAnimationFrame(measureActiveNav);
+    window.addEventListener("resize", onResize, { passive: true });
     return () => window.removeEventListener("resize", onResize);
   }, [measureActiveNav]);
 
