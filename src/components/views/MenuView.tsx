@@ -29,7 +29,7 @@ export function MenuView({
     <div className="pb-20">
       <section className="kraft-grain border-b border-kraft-deep/80">
         <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-          <div className="animate-fade-up flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
             <div className="max-w-2xl">
               <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-[0.18em] text-cinnabar uppercase">
                 <span>{t(menuCopy.eyebrow)}</span>
@@ -88,7 +88,7 @@ export function MenuView({
 
         <aside
           aria-label={t(menuCopy.allergenTitle)}
-          className="mt-16 rounded-2xl border border-kraft-deep bg-kraft/50 p-6 sm:p-8"
+          className="cv-auto mt-16 rounded-2xl border border-kraft-deep bg-kraft/50 p-6 sm:p-8"
         >
           <div className="flex items-start gap-3.5">
             <Info

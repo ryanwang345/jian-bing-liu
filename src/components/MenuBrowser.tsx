@@ -264,7 +264,7 @@ export function MenuBrowser({
       )}
 
       <div className="mt-12 space-y-16">
-        {filteredCategories.map((category) => {
+        {filteredCategories.map((category, categoryIndex) => {
           const isFestiveCategory = category.id === "festive-specials";
           return (
           <section
@@ -275,6 +275,8 @@ export function MenuBrowser({
             }
             aria-labelledby={`${category.id}-heading`}
             className={`scroll-mt-40 ${
+              categoryIndex > 0 ? "cv-auto " : ""
+            }${
               isFestiveCategory
                 ? "festive-specials-panel rounded-3xl border border-cinnabar/25 bg-kraft/45 p-5 sm:p-7"
                 : ""
@@ -327,8 +329,8 @@ export function MenuBrowser({
                           item.imageAlt ? t(item.imageAlt) : t(item.name)
                         }
                         fill
-                        quality={52}
-                        sizes="(max-width: 640px) 360px, 160px"
+                        quality={45}
+                        sizes="(max-width: 640px) 280px, 160px"
                         className="object-cover transition-transform duration-500 group-hover/photo:scale-105"
                       />
                       <span

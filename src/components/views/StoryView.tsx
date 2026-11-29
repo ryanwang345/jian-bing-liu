@@ -99,7 +99,7 @@ export function StoryView() {
             </div>
           </div>
 
-          <div className="animate-fade-up-delay-1 order-1 min-w-0 lg:order-2 lg:col-span-6">
+          <div className="order-1 min-w-0 lg:order-2 lg:col-span-6">
             <ParallaxLayer offset={-18}>
               <div className="animate-hero-media relative aspect-[4/5] w-full overflow-hidden rounded-[28px] border-2 border-kraft-deep bg-kraft shadow-xl">
                 <Image

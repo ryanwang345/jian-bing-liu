@@ -1,4 +1,7 @@
+import { createRequire } from "node:module";
 import type { NextConfig } from "next";
+
+const require = createRequire(import.meta.url);
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 import menuPhotoSources from "./src/data/menu-photo-sources.json";
 
@@ -12,6 +15,17 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: ["lucide-react"],
     inlineCss: true,
+  },
+  webpack(config, { isServer }) {
+    if (!isServer) {
+      // Target modern Baseline browsers (browserslist in package.json) without
+      // bundling Next.js's legacy ES2019-ES2022 polyfill-module (~11 KiB).
+      config.resolve.alias["next/dist/build/polyfills/polyfill-module"] = false;
+      config.resolve.alias[
+        require.resolve("next/dist/build/polyfills/polyfill-module")
+      ] = false;
+    }
+    return config;
   },
   images: {
     loader: "custom",

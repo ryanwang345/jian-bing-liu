@@ -116,8 +116,6 @@ export default async function RootLayout({
     : parseAcceptLanguage((await headers()).get("accept-language"));
 
   const calligraphyHref = getCalligraphyStylesheetHref(initialLocale);
-  const usesGoogleFonts = calligraphyHref.startsWith("https://fonts.googleapis.com");
-  const usesJsDelivr = calligraphyHref.startsWith("https://cdn.jsdelivr.net");
   const activeFestival = festivalState.activeFestival;
 
   const htmlThemeStyle = activeFestival
@@ -132,23 +130,6 @@ export default async function RootLayout({
       className={`${ibmPlexSans.variable} ${newsreader.variable}`}
     >
       <head>
-        {usesGoogleFonts && (
-          <>
-            <link rel="preconnect" href="https://fonts.googleapis.com" />
-            <link
-              rel="preconnect"
-              href="https://fonts.gstatic.com"
-              crossOrigin="anonymous"
-            />
-          </>
-        )}
-        {usesJsDelivr && (
-          <link
-            rel="preconnect"
-            href="https://cdn.jsdelivr.net"
-            crossOrigin="anonymous"
-          />
-        )}
         <link rel="dns-prefetch" href="https://www.instagram.com" />
         <link rel="dns-prefetch" href="https://www.tiktok.com" />
         <link rel="dns-prefetch" href="https://www.threads.com" />
