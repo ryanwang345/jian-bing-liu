@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminSessionStatus } from "@/lib/admin-auth";
 import {
+  getCustomerWalletSnapshot,
   issueCustomerVoucherByAdmin,
   listWelcomeCoupons,
   lookupCouponByCode,
@@ -20,15 +21,96 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
+  const query = searchParams.get("q")?.trim();
   const code = searchParams.get("code")?.trim();
   const stamp = searchParams.get("stamp")?.trim();
   const recordScan = searchParams.get("scan") !== "0";
   const staff = session.identity || "admin";
 
+  if (query) {
+    const upper = query.toUpperCase().replace(/\s+/g, "");
+    const looksDirectStampOrUser =
+      upper.startsWith("STAMP-") ||
+      query.includes("@") ||
+      query.startsWith("@");
+
+    if (looksDirectStampOrUser) {
+      const stampCard = await lookupStampCardByIdentifier(query);
+      const wallet = stampCard
+        ? await getCustomerWalletSnapshot(stampCard.normalizedEmail)
+        : null;
+      return NextResponse.json(
+        {
+          ok: Boolean(stampCard),
+          coupon: null,
+          stampCard,
+          customerCoupons: wallet?.coupons ?? [],
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    // Check if it matches an existing coupon without logging invalid prematurely
+    const probeCoupon = await lookupCouponByCode(query);
+    if (probeCoupon) {
+      const [coupon, stampCard, wallet] = await Promise.all([
+        recordScan
+          ? lookupCouponByCode(query, { recordScanByStaff: staff })
+          : Promise.resolve(probeCoupon),
+        lookupStampCardByIdentifier(probeCoupon.normalizedEmail),
+        getCustomerWalletSnapshot(probeCoupon.normalizedEmail),
+      ]);
+      return NextResponse.json(
+        {
+          ok: Boolean(coupon),
+          coupon,
+          stampCard,
+          customerCoupons: wallet?.coupons ?? [],
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    // If not explicit JBL- code, try customer username before logging an invalid scan
+    if (!upper.startsWith("JBL-")) {
+      const stampByUsername = await lookupStampCardByIdentifier(query);
+      if (stampByUsername) {
+        const wallet = await getCustomerWalletSnapshot(
+          stampByUsername.normalizedEmail
+        );
+        return NextResponse.json(
+          {
+            ok: true,
+            coupon: null,
+            stampCard: stampByUsername,
+            customerCoupons: wallet?.coupons ?? [],
+          },
+          { headers: { "Cache-Control": "no-store" } }
+        );
+      }
+    }
+
+    // Otherwise fall through to record an invalid/fake code scan if scan logging enabled
+    const coupon = recordScan
+      ? await lookupCouponByCode(query, { recordScanByStaff: staff })
+      : null;
+    return NextResponse.json(
+      { ok: false, coupon, stampCard: null, customerCoupons: [] },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   if (stamp) {
     const stampCard = await lookupStampCardByIdentifier(stamp);
+    const wallet = stampCard
+      ? await getCustomerWalletSnapshot(stampCard.normalizedEmail)
+      : null;
     return NextResponse.json(
-      { ok: Boolean(stampCard), stampCard },
+      {
+        ok: Boolean(stampCard),
+        stampCard,
+        customerCoupons: wallet?.coupons ?? [],
+      },
       { headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -41,8 +123,17 @@ export async function GET(request: Request) {
       ),
       lookupStampCardByIdentifier(code),
     ]);
+    const targetEmail = coupon?.normalizedEmail || stampCard?.normalizedEmail;
+    const wallet = targetEmail
+      ? await getCustomerWalletSnapshot(targetEmail)
+      : null;
     return NextResponse.json(
-      { ok: Boolean(coupon), coupon, stampCard },
+      {
+        ok: Boolean(coupon),
+        coupon,
+        stampCard,
+        customerCoupons: wallet?.coupons ?? [],
+      },
       { headers: { "Cache-Control": "no-store" } }
     );
   }

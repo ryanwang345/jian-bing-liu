@@ -4,12 +4,6 @@ import {
   claimWelcomeCoupon,
   DEVICE_COUPON_COOKIE_NAME,
 } from "@/lib/coupon-service";
-import {
-  createCustomerWalletToken,
-  CUSTOMER_WALLET_COOKIE_NAME,
-  CUSTOMER_WALLET_MAX_AGE_SEC,
-  CUSTOMER_WALLET_SIGNED_OUT_COOKIE,
-} from "@/lib/customer-wallet-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -110,11 +104,6 @@ export async function POST(request: Request) {
       });
     }
 
-    const walletToken = await createCustomerWalletToken({
-      email: result.coupon.email,
-      normalizedEmail: result.coupon.normalizedEmail,
-    });
-
     const response = NextResponse.json(
       {
         ok: true,
@@ -148,22 +137,6 @@ export async function POST(request: Request) {
       secure: isProd,
       path: "/",
       maxAge: DEVICE_COOKIE_MAX_AGE_SEC,
-    });
-
-    // Automatically log customer into `/my-coupons` on the claiming device
-    response.cookies.set(CUSTOMER_WALLET_COOKIE_NAME, walletToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isProd,
-      path: "/",
-      maxAge: CUSTOMER_WALLET_MAX_AGE_SEC,
-    });
-    response.cookies.set(CUSTOMER_WALLET_SIGNED_OUT_COOKIE, "", {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isProd,
-      path: "/",
-      maxAge: 0,
     });
 
     return response;

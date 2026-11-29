@@ -1,9 +1,9 @@
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import {
-  authenticateCustomerWallet,
-  isEmailOtpConfigured,
-  requestCustomerWalletOtp,
+  authenticateCustomerAccount,
+  isGoogleOAuthConfigured,
+  registerCustomerAccount,
 } from "@/lib/coupon-service";
 import {
   createCustomerWalletToken,
@@ -24,32 +24,37 @@ export async function POST(request: Request) {
 
     const body = (await request.json()) as {
       action?: unknown;
+      identifier?: unknown;
+      username?: unknown;
       email?: unknown;
-      credential?: unknown;
-      otpCode?: unknown;
+      password?: unknown;
+      customerName?: unknown;
+      marketingOptIn?: unknown;
     };
 
     const action = typeof body.action === "string" ? body.action : "login";
-    const email = typeof body.email === "string" ? body.email : "";
 
-    if (action === "send-otp") {
-      const otpRes = await requestCustomerWalletOtp({ email, clientIp });
-      return NextResponse.json(otpRes, {
-        status: otpRes.ok ? 200 : 400,
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
-
-    const credential =
-      typeof body.credential === "string" ? body.credential : undefined;
-    const otpCode = typeof body.otpCode === "string" ? body.otpCode : undefined;
-
-    const authResult = await authenticateCustomerWallet({
-      email,
-      credential,
-      otpCode,
-      clientIp,
-    });
+    const authResult =
+      action === "register"
+        ? await registerCustomerAccount({
+            username: typeof body.username === "string" ? body.username : "",
+            email: typeof body.email === "string" ? body.email : "",
+            password: typeof body.password === "string" ? body.password : "",
+            customerName:
+              typeof body.customerName === "string" ? body.customerName : "",
+            marketingOptIn: Boolean(body.marketingOptIn),
+            clientIp,
+          })
+        : await authenticateCustomerAccount({
+            identifier:
+              typeof body.identifier === "string"
+                ? body.identifier
+                : typeof body.email === "string"
+                  ? body.email
+                  : "",
+            password: typeof body.password === "string" ? body.password : "",
+            clientIp,
+          });
 
     if (!authResult.ok) {
       return NextResponse.json(
@@ -70,28 +75,29 @@ export async function POST(request: Request) {
       normalizedEmail: authResult.wallet.normalizedEmail,
     });
 
-    const emailOtpAvailable = await isEmailOtpConfigured();
+    const googleOAuthAvailable = await isGoogleOAuthConfigured();
     const response = NextResponse.json(
       {
         ok: true,
         authenticated: true,
-        emailOtpAvailable,
+        googleOAuthAvailable,
         wallet: authResult.wallet,
       },
       { headers: { "Cache-Control": "no-store" } }
     );
 
+    const isProd = process.env.NODE_ENV === "production";
     response.cookies.set(CUSTOMER_WALLET_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: isProd,
       path: "/",
       maxAge: CUSTOMER_WALLET_MAX_AGE_SEC,
     });
     response.cookies.set(CUSTOMER_WALLET_SIGNED_OUT_COOKIE, "", {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: isProd,
       path: "/",
       maxAge: 0,
     });
@@ -122,7 +128,6 @@ export async function DELETE() {
     path: "/",
     maxAge: 0,
   });
-  // Remember explicit logout so `jbl_coupon_device` anti-abuse cookie won't auto-re-login
   response.cookies.set(CUSTOMER_WALLET_SIGNED_OUT_COOKIE, "1", {
     httpOnly: true,
     sameSite: "lax",

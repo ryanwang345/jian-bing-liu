@@ -1,8 +1,10 @@
 import { getMenuDb } from "@/lib/cf-bindings";
 import {
+  hashCustomerPassword,
   hashCustomerPin,
-  hashEmailOtp,
   normalizeCustomerPin,
+  normalizeCustomerUsername,
+  verifyCustomerPassword,
 } from "@/lib/customer-wallet-auth";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 import { getSiteContent } from "@/lib/site-content-service";
@@ -100,7 +102,10 @@ export interface StampActivityLogRecord {
 export interface CustomerWalletSnapshot {
   email: string;
   normalizedEmail: string;
+  username: string;
   customerName: string;
+  hasPassword: boolean;
+  hasGoogleLinked: boolean;
   hasPin: boolean;
   marketingOptIn: boolean;
   coupons: WelcomeCouponRecord[];
@@ -162,7 +167,11 @@ interface RawCouponRow {
 interface RawWalletAccountRow {
   normalized_email: string;
   email: string;
+  username?: string | null;
+  normalized_username?: string | null;
   customer_name: string;
+  password_hash?: string | null;
+  google_sub?: string | null;
   pin_hash: string | null;
   marketing_opt_in: number;
   otp_hash: string | null;
@@ -463,7 +472,11 @@ async function ensureCouponsSchema(db: MenuDb): Promise<void> {
       `CREATE TABLE IF NOT EXISTS customer_wallet_accounts (
         normalized_email TEXT PRIMARY KEY,
         email TEXT NOT NULL,
+        username TEXT,
+        normalized_username TEXT,
         customer_name TEXT NOT NULL DEFAULT '',
+        password_hash TEXT,
+        google_sub TEXT,
         pin_hash TEXT,
         marketing_opt_in INTEGER NOT NULL DEFAULT 0 CHECK (marketing_opt_in IN (0, 1)),
         otp_hash TEXT,
@@ -474,6 +487,41 @@ async function ensureCouponsSchema(db: MenuDb): Promise<void> {
       )`
     )
     .run();
+
+  for (const colDef of [
+    "username TEXT",
+    "normalized_username TEXT",
+    "password_hash TEXT",
+    "google_sub TEXT",
+  ]) {
+    try {
+      await db
+        .prepare(`ALTER TABLE customer_wallet_accounts ADD COLUMN ${colDef}`)
+        .run();
+    } catch {
+      // Column already exists
+    }
+  }
+
+  try {
+    await db
+      .prepare(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_wallet_username ON customer_wallet_accounts(normalized_username) WHERE normalized_username IS NOT NULL"
+      )
+      .run();
+  } catch {
+    // Index already exists
+  }
+
+  try {
+    await db
+      .prepare(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_wallet_google_sub ON customer_wallet_accounts(google_sub) WHERE google_sub IS NOT NULL"
+      )
+      .run();
+  } catch {
+    // Index already exists
+  }
 
   await db
     .prepare(
@@ -2160,6 +2208,32 @@ export async function lookupStampCardByIdentifier(
     }
   }
 
+  // 4. Customer account username lookup (with optional leading @)
+  const usernameCandidate = trimmed.startsWith("@")
+    ? trimmed.slice(1)
+    : trimmed;
+  const parsedUsername = normalizeCustomerUsername(usernameCandidate);
+  if (parsedUsername) {
+    const accountByUsername = await db
+      .prepare(
+        "SELECT normalized_email, email, customer_name FROM customer_wallet_accounts WHERE normalized_username = ?"
+      )
+      .bind(parsedUsername.normalized)
+      .first<{
+        normalized_email: string;
+        email: string;
+        customer_name: string;
+      }>();
+    if (accountByUsername) {
+      return ensureCustomerStampCard(
+        db,
+        accountByUsername.normalized_email,
+        accountByUsername.email,
+        accountByUsername.customer_name
+      );
+    }
+  }
+
   return null;
 }
 
@@ -2452,7 +2526,10 @@ export async function getCustomerWalletSnapshot(
   return {
     email: displayEmail,
     normalizedEmail,
+    username: accountRow?.username ?? "",
     customerName,
+    hasPassword: Boolean(accountRow?.password_hash),
+    hasGoogleLinked: Boolean(accountRow?.google_sub),
     hasPin: Boolean(accountRow?.pin_hash),
     marketingOptIn: optInFallback,
     coupons,
@@ -2462,40 +2539,25 @@ export async function getCustomerWalletSnapshot(
   };
 }
 
-export async function resolveWalletFromDeviceCookie(
-  deviceCouponCode: string | null | undefined
-): Promise<CustomerWalletSnapshot | null> {
-  if (!deviceCouponCode) return null;
-  const code = normalizeCouponCode(deviceCouponCode);
-  if (!code) return null;
-  const db = await getMenuDb();
-  if (!db) return null;
-  await ensureCouponsSchema(db);
-
-  const found = await findCouponAcrossTables(db, code);
-  if (!found) return null;
-  return getCustomerWalletSnapshot(found.normalizedEmail);
+export async function isGoogleOAuthConfigured(): Promise<boolean> {
+  const [clientId, clientSecret] = await Promise.all([
+    getRuntimeEnv("GOOGLE_CLIENT_ID"),
+    getRuntimeEnv("GOOGLE_CLIENT_SECRET"),
+  ]);
+  return Boolean(clientId && clientSecret);
 }
 
-export async function requestCustomerWalletOtp(input: {
+export async function registerCustomerAccount(input: {
+  username: string;
   email: string;
+  password: string;
+  customerName?: string;
+  marketingOptIn?: boolean;
   clientIp?: string | null;
-}): Promise<{
-  ok: boolean;
-  messageZh: string;
-  messageEn: string;
-}> {
-  const apiKey = await getRuntimeEnv("RESEND_API_KEY");
-  if (!apiKey) {
-    return {
-      ok: false,
-      messageZh:
-        "当前未开启邮件验证码通道，请直接使用「取券密码」或任意一张「6 位优惠券码」登录。",
-      messageEn:
-        "Email OTP is not enabled. Please sign in with your PIN or any 6-character voucher code.",
-    };
-  }
-
+}): Promise<
+  | { ok: true; wallet: CustomerWalletSnapshot }
+  | { ok: false; status: number; messageZh: string; messageEn: string }
+> {
   const ipHash = await hashClientIp(input.clientIp);
   if (
     !checkSlidingWindow(
@@ -2508,8 +2570,20 @@ export async function requestCustomerWalletOtp(input: {
   ) {
     return {
       ok: false,
-      messageZh: "请求过于频繁，请稍后再试。",
-      messageEn: "Too many attempts. Please wait a few minutes.",
+      status: 429,
+      messageZh: "注册请求过于频繁，请过 15 分钟再试。",
+      messageEn: "Too many attempts. Please wait 15 minutes and try again.",
+    };
+  }
+
+  const parsedUsername = normalizeCustomerUsername(input.username);
+  if (!parsedUsername) {
+    return {
+      ok: false,
+      status: 400,
+      messageZh: "用户名请使用 3-32 位字母、数字、点或下划线（如 alex88）。",
+      messageEn:
+        "Username must be 3–32 characters using letters, numbers, '.', '_' or '-'.",
     };
   }
 
@@ -2517,8 +2591,19 @@ export async function requestCustomerWalletOtp(input: {
   if (!parsedEmail) {
     return {
       ok: false,
-      messageZh: "请输入有效的电子邮箱。",
-      messageEn: "Please enter a valid email address.",
+      status: 400,
+      messageZh: "请输入有效的电子邮箱地址（不支持临时邮箱）。",
+      messageEn: "Please enter a valid personal email address.",
+    };
+  }
+
+  const password = input.password;
+  if (typeof password !== "string" || password.length < 6 || password.length > 128) {
+    return {
+      ok: false,
+      status: 400,
+      messageZh: "登录密码至少需要 6 位字符。",
+      messageEn: "Password must be at least 6 characters long.",
     };
   }
 
@@ -2526,198 +2611,91 @@ export async function requestCustomerWalletOtp(input: {
   if (!db) {
     return {
       ok: false,
+      status: 503,
       messageZh: "数据库暂未连接，请稍后再试。",
       messageEn: "Service temporarily unavailable.",
     };
   }
   await ensureCouponsSchema(db);
 
-  const snapshot = await getCustomerWalletSnapshot(parsedEmail.normalized);
-  if (!snapshot) {
+  const [existingUsername, existingAccount] = await Promise.all([
+    db
+      .prepare(
+        "SELECT normalized_email FROM customer_wallet_accounts WHERE normalized_username = ?"
+      )
+      .bind(parsedUsername.normalized)
+      .first<{ normalized_email: string }>(),
+    db
+      .prepare(
+        "SELECT * FROM customer_wallet_accounts WHERE normalized_email = ?"
+      )
+      .bind(parsedEmail.normalized)
+      .first<RawWalletAccountRow>(),
+  ]);
+
+  if (existingUsername) {
     return {
       ok: false,
-      messageZh: "该邮箱暂未领取过优惠券，请先免费领取新客首单券！",
-      messageEn: "No coupons found for this email yet. Claim your welcome offer first!",
+      status: 409,
+      messageZh: "该用户名已被占用，请换一个用户名。",
+      messageEn: "That username is already taken. Please choose another.",
     };
   }
 
-  const otpBytes = new Uint8Array(4);
-  crypto.getRandomValues(otpBytes);
-  const num =
-    (((otpBytes[0] << 24) |
-      (otpBytes[1] << 16) |
-      (otpBytes[2] << 8) |
-      otpBytes[3]) >>>
-      0) %
-    1000000;
-  const otpCode = String(num).padStart(6, "0");
-  const otpHash = await hashEmailOtp(parsedEmail.normalized, otpCode);
+  if (existingAccount && (existingAccount.password_hash || existingAccount.google_sub)) {
+    return {
+      ok: false,
+      status: 409,
+      messageZh: "该邮箱已注册账号，请直接登录或使用 Google 账号登录。",
+      messageEn:
+        "An account already exists for this email. Please sign in instead.",
+    };
+  }
+
+  const cleanEmail = input.email.trim().slice(0, 254);
+  const cleanName = (input.customerName ?? "").trim().slice(0, 80);
+  const passwordHash = await hashCustomerPassword(password);
+  const optInInt = input.marketingOptIn ? 1 : 0;
 
   await db
     .prepare(
       `INSERT INTO customer_wallet_accounts (
-         normalized_email, email, customer_name, marketing_opt_in, otp_hash, otp_expires_at, otp_attempts, updated_at
-       ) VALUES (?, ?, ?, ?, ?, datetime('now', '+10 minutes'), 0, datetime('now'))
+         normalized_email, email, username, normalized_username, customer_name, password_hash, marketing_opt_in, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(normalized_email) DO UPDATE SET
-         otp_hash = excluded.otp_hash,
-         otp_expires_at = datetime('now', '+10 minutes'),
-         otp_attempts = 0,
+         username = excluded.username,
+         normalized_username = excluded.normalized_username,
+         customer_name = CASE WHEN excluded.customer_name != '' THEN excluded.customer_name ELSE customer_wallet_accounts.customer_name END,
+         password_hash = excluded.password_hash,
+         marketing_opt_in = CASE WHEN excluded.marketing_opt_in = 1 THEN 1 ELSE customer_wallet_accounts.marketing_opt_in END,
          updated_at = datetime('now')`
     )
     .bind(
       parsedEmail.normalized,
-      snapshot.email,
-      snapshot.customerName,
-      snapshot.marketingOptIn ? 1 : 0,
-      otpHash
+      cleanEmail,
+      parsedUsername.username,
+      parsedUsername.normalized,
+      cleanName,
+      passwordHash,
+      optInInt
     )
     .run();
 
-  const fromEmail = await resolveResendSender();
-  const safeCustomerName = snapshot.customerName
-    ? escapeHtml(snapshot.customerName)
-    : "";
-  const oneClickCopyUrl = `https://jianbingliu.uk/my-coupons?email=${encodeURIComponent(snapshot.email)}&code=${encodeURIComponent(otpCode)}`;
-
-  const otpEmailHtml = `
-  <!doctype html>
-  <html lang="zh-Hans">
-  <body style="margin: 0; padding: 0; background-color: #fbf6ec; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif; color: #1c1816;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #fbf6ec; padding: 34px 14px;">
-      <tr>
-        <td align="center">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 560px; background-color: #ffffff; border: 1px solid #e6d7be; border-radius: 24px; overflow: hidden; box-shadow: 0 18px 44px rgba(28, 24, 22, 0.08);">
-            <!-- Website-Matched Parchment Top Header with Official Logo -->
-            <tr>
-              <td style="background-color: #fdf9f1; padding: 22px 28px; border-bottom: 1px solid #e6d7be; text-align: left;">
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                  <tr>
-                    <td width="58" style="vertical-align: middle; padding-right: 12px;">
-                      <img src="https://jianbingliu.uk/images/logo.png" alt="Jian Bing Liu 煎饼刘" width="48" height="48" style="display: block; width: 48px; height: 48px; border-radius: 50%; background-color: #000000; border: 1.5px solid #1c1816;" />
-                    </td>
-                    <td style="vertical-align: middle;">
-                      <div style="font-size: 11px; font-weight: 700; color: #b8251c; letter-spacing: 0.16em; text-transform: uppercase;">
-                        JIAN BING LIU
-                      </div>
-                      <div style="margin-top: 2px; color: #1c1816; font-size: 21px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.2;">
-                        煎饼刘 <span style="font-size: 13px; font-weight: 600; color: #6e6258;">· Coupon Wallet / 优惠券卡包验证</span>
-                      </div>
-                    </td>
-                  </tr>
-                </table>
-              </td>
-            </tr>
-
-            <!-- Main White Card Body -->
-            <tr>
-              <td style="padding: 28px 28px 24px;">
-                <p style="margin: 0 0 8px; font-size: 16px; font-weight: 700; color: #1c1816;">
-                  ${safeCustomerName ? `Hello ${safeCustomerName} / 你好，${safeCustomerName},` : "Hello / 你好,"}
-                </p>
-                <p style="margin: 0 0 22px; font-size: 14px; line-height: 1.65; color: #594f47;">
-                  你正在登录煎饼刘「我的优惠券」卡包，请使用下方 6 位一次性验证码：<br/>
-                  <span style="font-size: 13px; color: #7a6d61;">Enter this 6-digit verification code to access your Jian Bing Liu coupons:</span>
-                </p>
-
-                <!-- Signature Warm Dark Espresso OTP Panel (matches Image 2 dark section) -->
-                <div style="background-color: #1e1813; border: 1px solid #3d2e22; border-radius: 20px; padding: 24px 18px; text-align: center;">
-                  <div style="font-size: 11px; font-weight: 700; color: #e0a956; letter-spacing: 0.14em; text-transform: uppercase;">
-                    6-DIGIT VERIFICATION CODE · 6 位安全验证码
-                  </div>
-                  <div style="margin: 16px 0 14px;">
-                    <span style="display: inline-block; background-color: #fbf6ec; border: 1.5px solid #e0a956; border-radius: 14px; padding: 12px 28px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 38px; font-weight: 800; letter-spacing: 0.18em; color: #1c1816; user-select: all; -webkit-user-select: all;">${otpCode}</span>
-                  </div>
-                  <div style="font-size: 12px; font-weight: 600; color: #e7ddd0; line-height: 1.6;">
-                    👆 Tap code to select &amp; copy · <span style="color: #e0a956;">Valid 10 mins</span><br/>
-                    <span style="font-size: 11px; color: #b8aba0;">点按数字即可全选复制（无空格） · 10 分钟内有效</span>
-                  </div>
-                </div>
-
-                <!-- Signature Cinnabar Red Pill CTA -->
-                <div style="text-align: center; margin: 24px 0 18px;">
-                  <a href="${oneClickCopyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #b8251c; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 13px 30px; border-radius: 999px; box-shadow: 0 8px 20px rgba(184, 37, 28, 0.25);">
-                    📋 Copy Code &amp; Sign In · 一键复制并登录
-                  </a>
-                  <p style="margin: 10px 0 0; font-size: 11px; color: #7a6d61; line-height: 1.5;">
-                    Tap to copy <strong style="color: #1c1816;">${otpCode}</strong> &amp; auto-fill · 点击一键复制并自动填入登录页
-                  </p>
-                </div>
-
-                <!-- Security Footer Note -->
-                <div style="border-top: 1px solid #efe4d2; padding-top: 16px; font-size: 12px; line-height: 1.7; color: #6e6258;">
-                  <p style="margin: 0 0 4px;">
-                    • 若非本人操作，请忽略此邮件，切勿将验证码转告他人。
-                  </p>
-                  <p style="margin: 0;">
-                    • This code expires in 10 minutes. If you didn&apos;t request it, you can safely ignore this email.
-                  </p>
-                </div>
-              </td>
-            </tr>
-
-            <!-- Warm Cream Footer -->
-            <tr>
-              <td style="background-color: #f6ede0; padding: 16px 28px; border-top: 1px solid #e6d7be; font-size: 11px; color: #6e6258; text-align: center;">
-                Jian Bing Liu 煎饼刘 · 124 Camden Rd, London NW1 9EE<br/>
-                <a href="mailto:info@jianbingliu.uk" style="color: #b8251c; text-decoration: none; font-weight: 600;">info@jianbingliu.uk</a> · <a href="https://jianbingliu.uk/my-coupons" style="color: #b8251c; text-decoration: none; font-weight: 600;">jianbingliu.uk/my-coupons</a>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-  </html>
-  `;
-
-  const otpEmailText = [
-    "Jian Bing Liu 煎饼刘 · 我的优惠券登录验证码",
-    `Your verification code / 你的 6 位登录验证码: ${otpCode}`,
-    "Valid for 10 minutes / 10 分钟内有效。",
-    `One-click copy & sign in / 一键复制并登录: ${oneClickCopyUrl}`,
-    "Contact: info@jianbingliu.uk",
-  ].join("\n");
-
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        reply_to: DEFAULT_RESEND_REPLY_TO,
-        to: [snapshot.email],
-        subject: `${otpCode} — Jian Bing Liu Verification Code / 煎饼刘登录验证码`,
-        html: otpEmailHtml,
-        text: otpEmailText,
-      }),
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.error("[Resend OTP email error]", res.status, errText);
-      throw new Error(`Resend failed (${res.status})`);
-    }
-    return {
-      ok: true,
-      messageZh: "6 位验证码已从 info@jianbingliu.uk 发送至你的邮箱，请在 10 分钟内输入。",
-      messageEn: "A 6-digit code has been sent from info@jianbingliu.uk (valid for 10 minutes).",
-    };
-  } catch {
+  const wallet = await getCustomerWalletSnapshot(parsedEmail.normalized);
+  if (!wallet) {
     return {
       ok: false,
-      messageZh: "邮件发送失败，请改用「取券密码」或「优惠券码」登录。",
-      messageEn: "Could not send email code. Please sign in with your PIN or voucher code.",
+      status: 500,
+      messageZh: "创建账号失败，请重试。",
+      messageEn: "Could not create account. Please try again.",
     };
   }
+  return { ok: true, wallet };
 }
 
-export async function authenticateCustomerWallet(input: {
-  email: string;
-  credential?: string;
-  otpCode?: string;
+export async function authenticateCustomerAccount(input: {
+  identifier: string;
+  password: string;
   clientIp?: string | null;
 }): Promise<
   | { ok: true; wallet: CustomerWalletSnapshot }
@@ -2741,20 +2719,25 @@ export async function authenticateCustomerWallet(input: {
     };
   }
 
-  const parsedEmail = normalizeCustomerEmail(input.email);
-  if (!parsedEmail) {
+  const rawIdentifier = input.identifier.trim();
+  const password = input.password;
+  if (!rawIdentifier || !password) {
     return {
       ok: false,
       status: 400,
-      messageZh: "请输入正确的电子邮箱地址。",
-      messageEn: "Please enter a valid email address.",
+      messageZh: "请输入用户名（或邮箱）与登录密码。",
+      messageEn: "Please enter your username (or email) and password.",
     };
   }
+
+  const normalizedKey = rawIdentifier.includes("@")
+    ? (normalizeCustomerEmail(rawIdentifier)?.normalized ?? rawIdentifier.toLowerCase())
+    : rawIdentifier.toLowerCase();
 
   if (
     !checkSlidingWindow(
       authEmailFailureTracker,
-      parsedEmail.normalized,
+      normalizedKey,
       AUTH_WINDOW_MS,
       AUTH_MAX_EMAIL_FAILURES,
       false
@@ -2764,7 +2747,7 @@ export async function authenticateCustomerWallet(input: {
       ok: false,
       status: 429,
       messageZh: "该账号输错次数过多，已临时保护锁定 15 分钟。",
-      messageEn: "Too many failed attempts for this email. Locked for 15 minutes.",
+      messageEn: "Too many failed attempts. Account temporarily locked for 15 mins.",
     };
   }
 
@@ -2779,67 +2762,24 @@ export async function authenticateCustomerWallet(input: {
   }
   await ensureCouponsSchema(db);
 
-  const wallet = await getCustomerWalletSnapshot(parsedEmail.normalized);
-  if (!wallet) {
+  const accountRow = rawIdentifier.includes("@")
+    ? await db
+        .prepare(
+          "SELECT * FROM customer_wallet_accounts WHERE normalized_email = ?"
+        )
+        .bind(normalizedKey)
+        .first<RawWalletAccountRow>()
+    : await db
+        .prepare(
+          "SELECT * FROM customer_wallet_accounts WHERE normalized_username = ?"
+        )
+        .bind(normalizedKey)
+        .first<RawWalletAccountRow>();
+
+  if (!accountRow) {
     checkSlidingWindow(
       authEmailFailureTracker,
-      parsedEmail.normalized,
-      AUTH_WINDOW_MS,
-      AUTH_MAX_EMAIL_FAILURES,
-      true
-    );
-    return {
-      ok: false,
-      status: 404,
-      messageZh:
-        "未找到该邮箱的优惠券账户。如果你是首次光临，请点击下方「免费领取新客立减券」！",
-      messageEn:
-        "No coupon wallet found for this email. Claim your first-visit welcome voucher below!",
-    };
-  }
-
-  const accountRow = await db
-    .prepare(
-      "SELECT * FROM customer_wallet_accounts WHERE normalized_email = ?"
-    )
-    .bind(parsedEmail.normalized)
-    .first<RawWalletAccountRow>();
-
-  // Mode A: 6-digit Email OTP verification
-  if (input.otpCode && input.otpCode.trim() !== "") {
-    const cleanOtp = input.otpCode.trim();
-    const expectedHash = await hashEmailOtp(parsedEmail.normalized, cleanOtp);
-    const expiresMs = accountRow?.otp_expires_at
-      ? parseUtcSqliteDate(accountRow.otp_expires_at)
-      : 0;
-
-    if (
-      accountRow?.otp_hash &&
-      accountRow.otp_hash === expectedHash &&
-      expiresMs > Date.now() &&
-      accountRow.otp_attempts < 5
-    ) {
-      await db
-        .prepare(
-          "UPDATE customer_wallet_accounts SET otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0 WHERE normalized_email = ?"
-        )
-        .bind(parsedEmail.normalized)
-        .run();
-      authEmailFailureTracker.delete(parsedEmail.normalized);
-      return { ok: true, wallet };
-    }
-
-    if (accountRow) {
-      await db
-        .prepare(
-          "UPDATE customer_wallet_accounts SET otp_attempts = otp_attempts + 1 WHERE normalized_email = ?"
-        )
-        .bind(parsedEmail.normalized)
-        .run();
-    }
-    checkSlidingWindow(
-      authEmailFailureTracker,
-      parsedEmail.normalized,
+      normalizedKey,
       AUTH_WINDOW_MS,
       AUTH_MAX_EMAIL_FAILURES,
       true
@@ -2847,86 +2787,139 @@ export async function authenticateCustomerWallet(input: {
     return {
       ok: false,
       status: 401,
-      messageZh: "邮箱验证码不正确或已过期，请重新获取。",
-      messageEn: "Invalid or expired verification code.",
+      messageZh: "未找到该用户名或邮箱，如果还没注册请切换到「注册新账号」。",
+      messageEn: "Account not found. Switch to Register if you are new.",
     };
   }
 
-  // Mode B: PIN (4-8 digits) OR any owned Coupon Code (`JBL-XXXXXX` / `XXXXXX`)
-  const rawCred = (input.credential ?? "").trim();
-  if (!rawCred) {
+  let matched = false;
+  if (accountRow.password_hash) {
+    matched = await verifyCustomerPassword(password, accountRow.password_hash);
+  } else if (accountRow.pin_hash) {
+    // Seamless upgrade for earlier customers who had a 4-8 digit PIN
+    const pinCheck = normalizeCustomerPin(password);
+    if (pinCheck) {
+      const legacyHash = await hashCustomerPin(
+        accountRow.normalized_email,
+        pinCheck
+      );
+      matched = legacyHash === accountRow.pin_hash;
+    }
+  } else if (accountRow.google_sub) {
     return {
       ok: false,
       status: 400,
-      messageZh: "请输入你的「取券密码」或任意一张「优惠券码（如 7K3M2A）」。",
-      messageEn: "Please enter your PIN or one of your voucher codes.",
+      messageZh: "该账号此前通过 Google 快捷登录，请点击上方「Google 账号登录」按钮。",
+      messageEn:
+        "This account uses Google Sign-In. Please click Continue with Google above.",
     };
   }
 
-  // 1) Check if `rawCred` matches any coupon code belonging to this customer
-  const candidateCode = normalizeCouponCode(rawCred);
-  if (candidateCode) {
-    const ownsCode = wallet.coupons.some(
-      (c) => c.couponCode.toUpperCase() === candidateCode
+  if (!matched) {
+    checkSlidingWindow(
+      authEmailFailureTracker,
+      normalizedKey,
+      AUTH_WINDOW_MS,
+      AUTH_MAX_EMAIL_FAILURES,
+      true
     );
-    if (ownsCode) {
-      authEmailFailureTracker.delete(parsedEmail.normalized);
-      return { ok: true, wallet };
-    }
+    return {
+      ok: false,
+      status: 401,
+      messageZh: "用户名/邮箱或密码不正确，请重试。",
+      messageEn: "Incorrect username/email or password.",
+    };
   }
 
-  // 2) Check if `rawCred` matches their 4-8 digit PIN
-  const candidatePin = normalizeCustomerPin(rawCred);
-  if (candidatePin) {
-    if (!accountRow?.pin_hash) {
-      checkSlidingWindow(
-        authEmailFailureTracker,
-        parsedEmail.normalized,
-        AUTH_WINDOW_MS,
-        AUTH_MAX_EMAIL_FAILURES,
-        true
-      );
-      return {
-        ok: false,
-        status: 401,
-        messageZh:
-          "该账号尚未设置数字取券密码——请输入你领券时的 6 位优惠券码（如 7K3M2A）登录，登录后即可设置专属密码！",
-        messageEn:
-          "No numeric PIN is set yet — please sign in using your 6-character voucher code, then set a PIN inside your wallet.",
-      };
-    }
+  authEmailFailureTracker.delete(normalizedKey);
+  const wallet = await getCustomerWalletSnapshot(accountRow.normalized_email);
+  if (!wallet) {
+    return {
+      ok: false,
+      status: 500,
+      messageZh: "读取卡包失败，请重试。",
+      messageEn: "Could not load wallet.",
+    };
+  }
+  return { ok: true, wallet };
+}
 
-    const candidateHash = await hashCustomerPin(
-      parsedEmail.normalized,
-      candidatePin
-    );
-    if (candidateHash === accountRow.pin_hash) {
-      authEmailFailureTracker.delete(parsedEmail.normalized);
-      return { ok: true, wallet };
-    }
+export async function upsertCustomerGoogleAccount(input: {
+  googleSub: string;
+  email: string;
+  emailVerified: boolean;
+  customerName?: string;
+}): Promise<
+  | { ok: true; wallet: CustomerWalletSnapshot }
+  | { ok: false; messageZh: string; messageEn: string }
+> {
+  if (!input.googleSub || !input.emailVerified) {
+    return {
+      ok: false,
+      messageZh: "Google 账号邮箱未完成验证，无法登录。",
+      messageEn: "Google email is not verified.",
+    };
   }
 
-  checkSlidingWindow(
-    authEmailFailureTracker,
-    parsedEmail.normalized,
-    AUTH_WINDOW_MS,
-    AUTH_MAX_EMAIL_FAILURES,
-    true
-  );
-  return {
-    ok: false,
-    status: 401,
-    messageZh: "取券密码或优惠券码与该邮箱不匹配，请核对后重试。",
-    messageEn: "PIN or voucher code did not match this email address.",
-  };
+  const parsedEmail = normalizeCustomerEmail(input.email);
+  if (!parsedEmail) {
+    return {
+      ok: false,
+      messageZh: "不支持使用该邮箱域名登录。",
+      messageEn: "Unsupported email domain.",
+    };
+  }
+
+  const db = await getMenuDb();
+  if (!db) {
+    return {
+      ok: false,
+      messageZh: "数据库暂未连接，请稍后再试。",
+      messageEn: "Database unavailable.",
+    };
+  }
+  await ensureCouponsSchema(db);
+
+  const bySub = await db
+    .prepare("SELECT * FROM customer_wallet_accounts WHERE google_sub = ?")
+    .bind(input.googleSub)
+    .first<RawWalletAccountRow>();
+
+  const targetNormalizedEmail =
+    bySub?.normalized_email ?? parsedEmail.normalized;
+  const cleanName = (input.customerName ?? "").trim().slice(0, 80);
+
+  await db
+    .prepare(
+      `INSERT INTO customer_wallet_accounts (
+         normalized_email, email, customer_name, google_sub, updated_at
+       ) VALUES (?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(normalized_email) DO UPDATE SET
+         google_sub = COALESCE(customer_wallet_accounts.google_sub, excluded.google_sub),
+         customer_name = CASE WHEN customer_wallet_accounts.customer_name = '' AND excluded.customer_name != '' THEN excluded.customer_name ELSE customer_wallet_accounts.customer_name END,
+         updated_at = datetime('now')`
+    )
+    .bind(targetNormalizedEmail, input.email.trim(), cleanName, input.googleSub)
+    .run();
+
+  const wallet = await getCustomerWalletSnapshot(targetNormalizedEmail);
+  if (!wallet) {
+    return {
+      ok: false,
+      messageZh: "Google 登录初始化卡包失败。",
+      messageEn: "Could not initialize wallet after Google sign-in.",
+    };
+  }
+  return { ok: true, wallet };
 }
 
 export async function updateCustomerWalletProfile(
   normalizedEmail: string,
   input: {
+    username?: string;
     customerName?: string;
     marketingOptIn?: boolean;
-    newPin?: string;
+    newPassword?: string;
   }
 ): Promise<
   | { ok: true; wallet: CustomerWalletSnapshot }
@@ -2951,17 +2944,47 @@ export async function updateCustomerWalletProfile(
     };
   }
 
-  let newPinHash: string | null = null;
-  if (typeof input.newPin === "string" && input.newPin.trim() !== "") {
-    const cleanPin = normalizeCustomerPin(input.newPin);
-    if (!cleanPin) {
+  let nextUsername = current.username || null;
+  let nextNormUsername = current.username
+    ? current.username.toLowerCase()
+    : null;
+
+  if (typeof input.username === "string" && input.username.trim() !== "") {
+    const parsedU = normalizeCustomerUsername(input.username);
+    if (!parsedU) {
       return {
         ok: false,
-        messageZh: "取券密码必须为 4 至 8 位纯数字（例如手机尾号后 4 位）。",
-        messageEn: "PIN must be 4 to 8 digits.",
+        messageZh: "用户名需为 3-32 位字母、数字、点或下划线。",
+        messageEn: "Username must be 3–32 alphanumeric/dot/underscore chars.",
       };
     }
-    newPinHash = await hashCustomerPin(normalizedEmail, cleanPin);
+    const taken = await db
+      .prepare(
+        "SELECT normalized_email FROM customer_wallet_accounts WHERE normalized_username = ? AND normalized_email != ?"
+      )
+      .bind(parsedU.normalized, normalizedEmail)
+      .first<{ normalized_email: string }>();
+    if (taken) {
+      return {
+        ok: false,
+        messageZh: "该用户名已被其他用户使用，请更换一个。",
+        messageEn: "That username is already taken.",
+      };
+    }
+    nextUsername = parsedU.username;
+    nextNormUsername = parsedU.normalized;
+  }
+
+  let newPasswordHash: string | null = null;
+  if (typeof input.newPassword === "string" && input.newPassword !== "") {
+    if (input.newPassword.length < 6 || input.newPassword.length > 128) {
+      return {
+        ok: false,
+        messageZh: "新密码至少需要 6 位字符。",
+        messageEn: "Password must be at least 6 characters.",
+      };
+    }
+    newPasswordHash = await hashCustomerPassword(input.newPassword);
   }
 
   const nextName =
@@ -2976,19 +2999,23 @@ export async function updateCustomerWalletProfile(
   await db
     .prepare(
       `INSERT INTO customer_wallet_accounts (
-         normalized_email, email, customer_name, pin_hash, marketing_opt_in, updated_at
-       ) VALUES (?, ?, ?, ?, ?, datetime('now'))
+         normalized_email, email, username, normalized_username, customer_name, password_hash, marketing_opt_in, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(normalized_email) DO UPDATE SET
+         username = COALESCE(excluded.username, customer_wallet_accounts.username),
+         normalized_username = COALESCE(excluded.normalized_username, customer_wallet_accounts.normalized_username),
          customer_name = excluded.customer_name,
-         pin_hash = COALESCE(excluded.pin_hash, customer_wallet_accounts.pin_hash),
+         password_hash = COALESCE(excluded.password_hash, customer_wallet_accounts.password_hash),
          marketing_opt_in = excluded.marketing_opt_in,
          updated_at = datetime('now')`
     )
     .bind(
       normalizedEmail,
       current.email,
+      nextUsername,
+      nextNormUsername,
       nextName,
-      newPinHash,
+      newPasswordHash,
       nextOptIn ? 1 : 0
     )
     .run();

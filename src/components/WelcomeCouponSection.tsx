@@ -552,7 +552,7 @@ export function WelcomeCouponProvider({ children }: { children: ReactNode }) {
                         htmlFor="coupon-customer-pin"
                         className="block text-xs font-semibold text-ink"
                       >
-                        {pick("取券密码（选填4位数字）", "4-Digit PIN (optional)")}
+                        {pick("备用数字密码（选填4-8位）", "Quick PIN (optional, 4–8 digits)")}
                       </label>
                       <div className="relative mt-1">
                         <KeyRound

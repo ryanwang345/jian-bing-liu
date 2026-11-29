@@ -7,13 +7,14 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
-  ClipboardPaste,
   Clock,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   History,
-  KeyRound,
   Loader2,
+  Lock,
   LogOut,
   Mail,
   MapPin,
@@ -23,15 +24,14 @@ import {
   Sparkles,
   Stamp,
   Ticket,
+  User,
   UserCheck,
+  UserPlus,
   XCircle,
 } from "lucide-react";
 import { useSiteContent } from "@/components/SiteContentProvider";
 import { StampCardVisual } from "@/components/StampCardVisual";
-import {
-  COUPON_LOCAL_STORAGE_KEY,
-  useWelcomeCoupon,
-} from "@/components/WelcomeCouponSection";
+import { COUPON_LOCAL_STORAGE_KEY } from "@/components/WelcomeCouponSection";
 import type {
   CouponActivityLogRecord,
   CustomerWalletSnapshot,
@@ -41,9 +41,8 @@ import { useLocale } from "@/lib/i18n";
 
 interface CustomerWalletClientProps {
   initialWallet: CustomerWalletSnapshot | null;
-  initialEmailOtpAvailable: boolean;
-  initialPrefillEmail?: string;
-  initialPrefillCode?: string;
+  initialGoogleOAuthAvailable: boolean;
+  initialAuthErrorCode?: string | null;
 }
 
 type WalletTab =
@@ -53,6 +52,45 @@ type WalletTab =
   | "expired"
   | "history"
   | "settings";
+
+function getAuthErrorMessage(
+  code: string | null | undefined,
+  pick: (zh: string, en: string) => string
+): string | null {
+  if (!code) return null;
+  switch (code) {
+    case "google_not_configured":
+      return pick(
+        "Google 登录尚未完成服务端配置（缺少 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET），请先使用用户名与密码登录，或在后台配置后再试。",
+        "Google Sign-In is not configured on the server yet. Please sign in with your username & password."
+      );
+    case "google_cancelled":
+      return pick("你已取消 Google 授权登录。", "Google sign-in was cancelled.");
+    case "google_state_mismatch":
+    case "google_invalid_callback":
+      return pick(
+        "Google 登录校验已过期或无效，请重新点击「使用 Google 账号登录」。",
+        "Google login verification expired. Please try again."
+      );
+    case "google_token_failed":
+    case "google_userinfo_failed":
+    case "google_network_error":
+      return pick(
+        "连接 Google 验证服务时发生异常，请重试或改用用户名/密码登录。",
+        "Could not complete Google authentication. Please try again or use password login."
+      );
+    case "google_email_rejected":
+      return pick(
+        "你的 Google 账号缺少已验证的电子邮箱，无法登录卡包。",
+        "Your Google account must provide a verified email address."
+      );
+    default:
+      return pick(
+        "登录过程发生错误，请重试。",
+        "Authentication error. Please try again."
+      );
+  }
+}
 
 function getDaysRemaining(expiresAt: string): number {
   const iso = expiresAt.includes("T")
@@ -69,29 +107,17 @@ function formatDateTimeShort(raw: string | null | undefined): string {
 
 export function CustomerWalletClient({
   initialWallet,
-  initialEmailOtpAvailable,
-  initialPrefillEmail = "",
-  initialPrefillCode = "",
+  initialGoogleOAuthAvailable,
+  initialAuthErrorCode = null,
 }: CustomerWalletClientProps) {
   const { isZh, pick } = useLocale();
   const { store, welcomeCoupon, loyaltyStampCard } = useSiteContent();
-  const { claimed: modalClaimedCoupon, openCouponModal } = useWelcomeCoupon();
-
-  const prefillIsSixDigitOtp = /^\d{6}$/.test(initialPrefillCode.trim());
-  const prefillOtpValue = prefillIsSixDigitOtp
-    ? initialPrefillCode.trim()
-    : "";
-  const prefillVoucherValue =
-    !prefillIsSixDigitOtp &&
-    /^(JBL-)?[A-Z0-9]{4,12}$/i.test(initialPrefillCode.trim())
-      ? initialPrefillCode.trim().toUpperCase()
-      : "";
 
   const [wallet, setWallet] = useState<CustomerWalletSnapshot | null>(
     initialWallet
   );
-  const [emailOtpAvailable, setEmailOtpAvailable] = useState(
-    initialEmailOtpAvailable
+  const [googleOAuthAvailable, setGoogleOAuthAvailable] = useState(
+    initialGoogleOAuthAvailable
   );
   const [activeTab, setActiveTab] = useState<WalletTab>("active");
   const [selectedCode, setSelectedCode] = useState<string | null>(
@@ -101,37 +127,45 @@ export function CustomerWalletClient({
       null
   );
 
-  // Login form states
-  const [loginMode, setLoginMode] = useState<"credential" | "otp">(
-    prefillIsSixDigitOtp && initialEmailOtpAvailable ? "otp" : "credential"
-  );
-  const [loginEmail, setLoginEmail] = useState(initialPrefillEmail);
-  const [loginCredential, setLoginCredential] = useState(prefillVoucherValue);
-  const [loginOtp, setLoginOtp] = useState(prefillOtpValue);
-  const [otpCopied, setOtpCopied] = useState(false);
-  const [otpSentNotice, setOtpSentNotice] = useState<string | null>(null);
+  // Login / Register form states
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [loginIdentifier, setLoginIdentifier] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+
+  const [regUsername, setRegUsername] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [showRegPassword, setShowRegPassword] = useState(false);
+  const [regCustomerName, setRegCustomerName] = useState("");
+  const [regMarketingOptIn, setRegMarketingOptIn] = useState(false);
+
   const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [signedOutManually, setSignedOutManually] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(() =>
+    getAuthErrorMessage(initialAuthErrorCode, (zh, en) => (isZh ? zh : en))
+  );
 
   // Live QR & clock states
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [liveClock, setLiveClock] = useState<string>("");
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [claimingWelcome, setClaimingWelcome] = useState(false);
   const [liveRedeemedBanner, setLiveRedeemedBanner] =
     useState<WelcomeCouponRecord | null>(null);
 
-  // Quick PIN & profile settings states
-  const [quickPin, setQuickPin] = useState("");
-  const [savingQuickPin, setSavingQuickPin] = useState(false);
+  // Account & profile settings states
+  const [profileUsername, setProfileUsername] = useState(
+    initialWallet?.username ?? ""
+  );
   const [profileName, setProfileName] = useState(
     initialWallet?.customerName ?? ""
   );
   const [profileOptIn, setProfileOptIn] = useState(
     initialWallet?.marketingOptIn ?? false
   );
-  const [profileNewPin, setProfileNewPin] = useState("");
+  const [profileNewPassword, setProfileNewPassword] = useState("");
+  const [showProfilePassword, setShowProfilePassword] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState<{
     type: "success" | "error";
@@ -164,6 +198,7 @@ export function CustomerWalletClient({
     );
 
     setWallet(next);
+    setProfileUsername(next.username ?? "");
     setProfileName(next.customerName);
     setProfileOptIn(next.marketingOptIn);
 
@@ -214,15 +249,16 @@ export function CustomerWalletClient({
         if (!res.ok) return;
         const data = (await res.json()) as {
           authenticated?: boolean;
-          emailOtpAvailable?: boolean;
+          googleOAuthAvailable?: boolean;
           wallet?: CustomerWalletSnapshot | null;
         };
-        if (typeof data.emailOtpAvailable === "boolean") {
-          setEmailOtpAvailable(data.emailOtpAvailable);
+        if (typeof data.googleOAuthAvailable === "boolean") {
+          setGoogleOAuthAvailable(data.googleOAuthAvailable);
         }
         if (data.authenticated && data.wallet) {
-          setSignedOutManually(false);
-      applyWalletUpdate(data.wallet);
+          applyWalletUpdate(data.wallet);
+        } else if (data.authenticated === false) {
+          setWallet(null);
         }
       } catch {
         // Ignore background network hiccups
@@ -232,47 +268,6 @@ export function CustomerWalletClient({
     },
     [applyWalletUpdate]
   );
-
-  // If visitor claims a welcome coupon via the modal while on `/my-coupons`, auto-load wallet!
-  useEffect(() => {
-    if (!wallet && modalClaimedCoupon?.couponCode && !signedOutManually) {
-      void refreshWallet(true);
-    }
-  }, [wallet, modalClaimedCoupon?.couponCode, signedOutManually, refreshWallet]);
-
-  // Attempt best-effort auto-copy when arriving via email "一键复制验证码" link
-  useEffect(() => {
-    if (!prefillOtpValue) return;
-    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-      return;
-    }
-    void navigator.clipboard
-      .writeText(prefillOtpValue)
-      .then(() => {
-        setOtpCopied(true);
-        window.setTimeout(() => setOtpCopied(false), 3500);
-      })
-      .catch(() => {
-        // Browser may require explicit user tap; the prominent Copy button handles that cleanly
-      });
-  }, [prefillOtpValue]);
-
-  // Pre-fill login credential from localStorage if available on same browser
-  useEffect(() => {
-    if (wallet || prefillVoucherValue || prefillOtpValue) return;
-    try {
-      const saved = window.localStorage.getItem(COUPON_LOCAL_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as { couponCode?: string };
-        if (parsed?.couponCode && !loginCredential) {
-          setLoginCredential(parsed.couponCode);
-        }
-      }
-    } catch {
-      // Ignore
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallet]);
 
   // Automatic 8-second live status polling while logged in so counter scans reflect live!
   useEffect(() => {
@@ -379,7 +374,6 @@ export function CustomerWalletClient({
     e.preventDefault();
     setAuthLoading(true);
     setAuthError(null);
-    setOtpSentNotice(null);
 
     try {
       const res = await fetch("/api/coupons/auth", {
@@ -387,10 +381,8 @@ export function CustomerWalletClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "login",
-          email: loginEmail.trim(),
-          credential:
-            loginMode === "credential" ? loginCredential.trim() : undefined,
-          otpCode: loginMode === "otp" ? loginOtp.trim() : undefined,
+          identifier: loginIdentifier.trim(),
+          password: loginPassword,
         }),
       });
       const data = (await res.json()) as {
@@ -403,18 +395,20 @@ export function CustomerWalletClient({
       if (!res.ok || !data.ok || !data.wallet) {
         setAuthError(
           isZh
-            ? data.messageZh || "登录失败，请检查邮箱与密码/券码。"
-            : data.messageEn || "Sign-in failed. Please check your details."
+            ? data.messageZh || "登录失败，请检查用户名/邮箱与密码。"
+            : data.messageEn || "Sign-in failed. Please check your credentials."
         );
         return;
       }
 
-      setSignedOutManually(false);
+      setLoginPassword("");
       applyWalletUpdate(data.wallet);
       setActiveTab(
         data.wallet.coupons.some((c) => c.effectiveStatus === "active")
           ? "active"
-          : "redeemed"
+          : loyaltyStampCard.enabled && data.wallet.stampCard
+            ? "stamps"
+            : "redeemed"
       );
     } catch {
       setAuthError(
@@ -425,23 +419,79 @@ export function CustomerWalletClient({
     }
   };
 
-  const handleSendOtp = async () => {
-    if (!loginEmail.trim()) {
-      setAuthError(
-        pick("请先输入你的领券电子邮箱。", "Please enter your email first.")
-      );
-      return;
-    }
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     setAuthLoading(true);
     setAuthError(null);
-    setOtpSentNotice(null);
+
     try {
       const res = await fetch("/api/coupons/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "send-otp",
-          email: loginEmail.trim(),
+          action: "register",
+          username: regUsername.trim(),
+          email: regEmail.trim(),
+          password: regPassword,
+          customerName: regCustomerName.trim(),
+          marketingOptIn: regMarketingOptIn,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        wallet?: CustomerWalletSnapshot;
+        messageZh?: string;
+        messageEn?: string;
+      };
+
+      if (!res.ok || !data.ok || !data.wallet) {
+        setAuthError(
+          isZh
+            ? data.messageZh || "注册失败，请检查输入信息。"
+            : data.messageEn || "Could not create account."
+        );
+        return;
+      }
+
+      setRegPassword("");
+      applyWalletUpdate(data.wallet);
+      setActiveTab(
+        data.wallet.coupons.some((c) => c.effectiveStatus === "active")
+          ? "active"
+          : "active"
+      );
+    } catch {
+      setAuthError(
+        pick("网络异常，请稍后重试。", "Network error. Please try again.")
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setWallet(null);
+    setLiveRedeemedBanner(null);
+    setSettingsMsg(null);
+    try {
+      await fetch("/api/coupons/auth", { method: "DELETE" });
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleClaimWelcomeInsideWallet = async () => {
+    if (!wallet) return;
+    setClaimingWelcome(true);
+    setSettingsMsg(null);
+    try {
+      const res = await fetch("/api/coupons/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: wallet.customerName,
+          email: wallet.email,
+          marketingOptIn: wallet.marketingOptIn,
         }),
       });
       const data = (await res.json()) as {
@@ -450,90 +500,29 @@ export function CustomerWalletClient({
         messageEn?: string;
       };
       if (!res.ok || !data.ok) {
-        setAuthError(
-          isZh
-            ? data.messageZh || "发送失败，请改用密码或券码登录。"
-            : data.messageEn || "Unable to send code."
-        );
-        return;
-      }
-      setOtpSentNotice(
-        isZh
-          ? data.messageZh || "验证码已发送！"
-          : data.messageEn || "Verification code sent!"
-      );
-    } catch {
-      setAuthError(
-        pick("发送失败，请稍后重试。", "Failed to send verification code.")
-      );
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    setSignedOutManually(true);
-    setWallet(null);
-    setLiveRedeemedBanner(null);
-    try {
-      await fetch("/api/coupons/auth", { method: "DELETE" });
-    } catch {
-      // Ignore
-    }
-  };
-
-  const handleSaveQuickPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!/^\d{4,8}$/.test(quickPin.trim())) {
-      setSettingsMsg({
-        type: "error",
-        text: pick(
-          "请输入 4 至 8 位纯数字作为取券密码（如手机尾号后 4 位）。",
-          "Please enter 4–8 digits for your PIN."
-        ),
-      });
-      return;
-    }
-    setSavingQuickPin(true);
-    setSettingsMsg(null);
-    try {
-      const res = await fetch("/api/coupons/wallet", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ newPin: quickPin.trim() }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        wallet?: CustomerWalletSnapshot;
-        messageZh?: string;
-        messageEn?: string;
-      };
-      if (!res.ok || !data.ok || !data.wallet) {
         setSettingsMsg({
           type: "error",
           text: isZh
-            ? data.messageZh || "保存失败"
-            : data.messageEn || "Could not save PIN",
+            ? data.messageZh || "暂时无法领取新客优惠券，请稍后再试。"
+            : data.messageEn || "Could not claim welcome voucher.",
         });
         return;
       }
-      setSignedOutManually(false);
-      applyWalletUpdate(data.wallet);
-      setQuickPin("");
+      await refreshWallet(true);
       setSettingsMsg({
         type: "success",
         text: pick(
-          "✅ 数字取券密码已保存！以后在任何手机输入邮箱 + 此密码即可登录找回全部优惠券。",
-          "✅ PIN saved! You can now sign in from any phone using your email + PIN."
+          "🎉 已为你领取新客优惠券，请直接出示下方二维码给店员核销！",
+          "🎉 Welcome voucher added to your wallet!"
         ),
       });
     } catch {
       setSettingsMsg({
         type: "error",
-        text: pick("网络错误，请稍后重试。", "Network error."),
+        text: pick("网络异常，请稍后重试。", "Network error. Please try again."),
       });
     } finally {
-      setSavingQuickPin(false);
+      setClaimingWelcome(false);
     }
   };
 
@@ -546,9 +535,10 @@ export function CustomerWalletClient({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          username: profileUsername.trim(),
           customerName: profileName.trim(),
           marketingOptIn: profileOptIn,
-          newPin: profileNewPin.trim() || undefined,
+          newPassword: profileNewPassword || undefined,
         }),
       });
       const data = (await res.json()) as {
@@ -566,14 +556,13 @@ export function CustomerWalletClient({
         });
         return;
       }
-      setSignedOutManually(false);
       applyWalletUpdate(data.wallet);
-      setProfileNewPin("");
+      setProfileNewPassword("");
       setSettingsMsg({
         type: "success",
         text: pick(
-          "✅ 个人账户与密码设置已更新！",
-          "✅ Your wallet settings have been updated!"
+          "✅ 个人账号与密码设置已更新！",
+          "✅ Your account & password settings have been updated!"
         ),
       });
     } catch {
@@ -593,30 +582,6 @@ export function CustomerWalletClient({
       window.setTimeout(() => setCopiedCode(null), 2000);
     } catch {
       // Ignore
-    }
-  };
-
-  const handleCopyOtp = async (codeToCopy: string) => {
-    if (!codeToCopy) return;
-    try {
-      await navigator.clipboard.writeText(codeToCopy);
-      setOtpCopied(true);
-      window.setTimeout(() => setOtpCopied(false), 2500);
-    } catch {
-      // Ignore clipboard permissions
-    }
-  };
-
-  const handlePasteOtp = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      const digits = text.replace(/\D/g, "").slice(0, 6);
-      if (digits) {
-        setLoginOtp(digits);
-        setAuthError(null);
-      }
-    } catch {
-      // Ignore clipboard permission restrictions
     }
   };
 
@@ -700,241 +665,372 @@ export function CustomerWalletClient({
           <div className="bg-gradient-to-br from-[#8f1414] via-[#b8251c] to-[#991b14] px-6 py-7 text-parchment sm:px-8">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f0c26e]/45 bg-black/20 px-3 py-1 text-xs font-bold text-[#f0c26e]">
               <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-              {pick("煎饼刘 · 顾客专属卡包", "Jian Bing Liu · Coupon Wallet")}
+              {pick("煎饼刘 · 顾客会员与卡包", "Jian Bing Liu · Member Wallet")}
             </span>
             <h1 className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl">
-              {pick("登录管理我的优惠券", "Sign In to My Coupons")}
+              {authMode === "login"
+                ? pick("登录管理我的优惠券", "Sign In to My Coupons")
+                : pick("注册煎饼刘会员账号", "Create Your Account")}
             </h1>
             <p className="mt-1.5 text-xs leading-relaxed text-parchment/90 sm:text-sm">
               {pick(
-                "随时查看你的优惠券「未使用 / 已使用过 / 已过期」实时状态，到店出示动态二维码秒速核销。",
-                "Check live status (Unused, Used, or Expired) across all your vouchers and show your live QR code at the counter."
+                "登录后即可管理你的专属优惠券、查看 15 格「集点换美食卡」实时进度，并到店出示动态二维码秒速核销。",
+                "Sign in to manage your coupons, track your 15-stamp loyalty card, and show your live QR code at the counter."
               )}
             </p>
           </div>
 
           <div className="p-6 sm:p-8">
-            {emailOtpAvailable && (
-              <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl bg-kraft/70 p-1 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoginMode("credential");
-                    setAuthError(null);
-                  }}
-                  className={`rounded-xl py-2.5 transition-colors ${
-                    loginMode === "credential"
-                      ? "bg-white text-cinnabar shadow-xs"
-                      : "text-ink-soft hover:text-ink"
-                  }`}
-                >
-                  {pick("密码 / 券码登录", "PIN or Voucher Code")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoginMode("otp");
-                    setAuthError(null);
-                  }}
-                  className={`rounded-xl py-2.5 transition-colors ${
-                    loginMode === "otp"
-                      ? "bg-white text-cinnabar shadow-xs"
-                      : "text-ink-soft hover:text-ink"
-                  }`}
-                >
-                  {pick("邮箱验证码登录", "Email One-Time Code")}
-                </button>
-              </div>
+            {/* Google Sign-In Primary Option */}
+            <a
+              href="/api/coupons/google"
+              className="flex w-full items-center justify-center gap-3 rounded-2xl border border-kraft-deep bg-white px-5 py-3 text-sm font-bold text-ink shadow-xs transition-all hover:border-cinnabar/45 hover:bg-parchment/50"
+            >
+              <svg
+                className="h-5 w-5 shrink-0"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                />
+              </svg>
+              <span>
+                {pick("使用 Google 账号一键登录", "Continue with Google")}
+              </span>
+            </a>
+
+            {!googleOAuthAvailable && (
+              <p className="mt-2 text-center text-[11px] text-ink-soft">
+                {pick(
+                  "提示：若 Google 登录尚未在后台配置密钥，可使用下方用户名与密码注册登录。",
+                  "Google Sign-In requires server configuration; username & password login is ready below."
+                )}
+              </p>
             )}
 
-            <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="wallet-login-email"
-                  className="block text-xs font-bold text-ink"
-                >
-                  {pick("领券时登记的电子邮箱", "Your registered email")}
-                </label>
-                <div className="relative mt-1.5">
-                  <Mail
-                    className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="wallet-login-email"
-                    type="email"
-                    required
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-3 pr-3.5 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
-                  />
-                </div>
-              </div>
+            <div className="my-5 flex items-center gap-3">
+              <div className="h-px flex-1 bg-kraft-deep/80" />
+              <span className="text-[11px] font-bold tracking-wide text-ink-soft uppercase">
+                {pick("或使用账号密码", "Or with account")}
+              </span>
+              <div className="h-px flex-1 bg-kraft-deep/80" />
+            </div>
 
-              {loginMode === "credential" ? (
+            {/* Sign In / Create Account Switcher */}
+            <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl bg-kraft/70 p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthError(null);
+                }}
+                className={`rounded-xl py-2.5 transition-colors ${
+                  authMode === "login"
+                    ? "bg-white text-cinnabar shadow-xs"
+                    : "text-ink-soft hover:text-ink"
+                }`}
+              >
+                {pick("账号登录", "Sign In")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("register");
+                  setAuthError(null);
+                }}
+                className={`rounded-xl py-2.5 transition-colors ${
+                  authMode === "register"
+                    ? "bg-white text-cinnabar shadow-xs"
+                    : "text-ink-soft hover:text-ink"
+                }`}
+              >
+                {pick("注册新账号", "Create Account")}
+              </button>
+            </div>
+
+            {authMode === "login" ? (
+              <form
+                onSubmit={(e) => void handleLoginSubmit(e)}
+                className="space-y-4"
+              >
                 <div>
                   <label
-                    htmlFor="wallet-login-cred"
+                    htmlFor="wallet-login-identifier"
                     className="block text-xs font-bold text-ink"
                   >
-                    {pick(
-                      "数字取券密码（4-8位）或 任意一张优惠券码",
-                      "4–8 Digit PIN or Any Voucher Code"
-                    )}
+                    {pick("用户名或电子邮箱", "Username or Email")}
                   </label>
                   <div className="relative mt-1.5">
-                    <KeyRound
+                    <User
                       className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
                       aria-hidden="true"
                     />
                     <input
-                      id="wallet-login-cred"
+                      id="wallet-login-identifier"
                       type="text"
                       required
-                      value={loginCredential}
-                      onChange={(e) => setLoginCredential(e.target.value)}
+                      autoComplete="username"
+                      value={loginIdentifier}
+                      onChange={(e) => setLoginIdentifier(e.target.value)}
                       placeholder={pick(
-                        "例如：8866 或 7K3M2A / JBL-7K3M2A",
-                        "e.g. 8866 or JBL-7K3M2A"
+                        "输入用户名（如 alex88）或邮箱",
+                        "e.g. alex88 or you@example.com"
                       )}
-                      className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-3 pr-3.5 pl-10 font-mono text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
+                      className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-3 pr-3.5 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
                     />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="wallet-login-password"
+                    className="block text-xs font-bold text-ink"
+                  >
+                    {pick("登录密码", "Password")}
+                  </label>
+                  <div className="relative mt-1.5">
+                    <Lock
+                      className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="wallet-login-password"
+                      type={showLoginPassword ? "text" : "password"}
+                      required
+                      autoComplete="current-password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder={pick("输入你的账号密码", "Enter your password")}
+                      className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-3 pr-11 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword((prev) => !prev)}
+                      aria-label={
+                        showLoginPassword
+                          ? pick("隐藏密码", "Hide password")
+                          : pick("显示密码", "Show password")
+                      }
+                      className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink"
+                    >
+                      {showLoginPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
                   </div>
                   <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">
                     {pick(
-                      "💡 小贴士：如果你之前没设过数字密码，直接输入相册截图或邮件里的 6 位优惠券码（如 7K3M2A）即可登录！",
-                      "Tip: If you haven't set a numeric PIN yet, enter your 6-character voucher code (e.g. 7K3M2A) from your saved screenshot."
+                      "此前已通过邮箱领过优惠券但尚未设置用户名密码的顾客：请切换到「注册新账号」并填写同一邮箱，即可自动关联原有优惠券与集点。",
+                      "Claimed a voucher before without setting a password? Switch to Create Account with the same email to link all existing vouchers & stamps."
                     )}
                   </p>
                 </div>
-              ) : (
-                <div>
-                  {prefillOtpValue && (
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cinnabar/35 bg-[#fbf6ec] px-3.5 py-2.5">
-                      <div className="text-xs">
-                        <span className="font-semibold text-ink-soft">
-                          {pick("已从邮件自动带入验证码：", "From email: ")}
-                        </span>
-                        <span className="font-mono text-base font-extrabold tracking-widest text-cinnabar">
-                          {prefillOtpValue}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyOtp(prefillOtpValue)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-cinnabar/35 bg-white px-2.5 py-1.5 text-xs font-extrabold text-cinnabar-dark transition-colors hover:bg-cinnabar hover:text-white"
-                      >
-                        {otpCopied ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-jade" />
-                            <span>{pick("已拷贝", "Copied")}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>{pick("一键拷贝", "Copy")}</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  )}
 
+                {authError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-xl border border-cinnabar/30 bg-cinnabar/10 p-3 text-xs font-medium text-cinnabar-dark"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{authError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-cinnabar px-6 py-3.5 text-sm font-bold text-parchment shadow-[0_10px_24px_-6px_rgba(184,37,28,0.45)] transition-all hover:-translate-y-0.5 hover:bg-cinnabar-dark disabled:opacity-55"
+                >
+                  {authLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <UserCheck className="h-4 w-4" />
+                  )}
+                  <span>
+                    {pick("登录我的优惠券卡包", "Sign In to My Wallet")}
+                  </span>
+                </button>
+              </form>
+            ) : (
+              <form
+                onSubmit={(e) => void handleRegisterSubmit(e)}
+                className="space-y-3.5"
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="wallet-reg-username"
+                      className="block text-xs font-bold text-ink"
+                    >
+                      {pick("用户名（必填）", "Username *")}
+                    </label>
+                    <div className="relative mt-1">
+                      <User
+                        className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="wallet-reg-username"
+                        type="text"
+                        required
+                        minLength={3}
+                        maxLength={24}
+                        autoComplete="username"
+                        value={regUsername}
+                        onChange={(e) => setRegUsername(e.target.value)}
+                        placeholder={pick("3-24位字母数字", "e.g. alex_camden")}
+                        className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-2.5 pr-3 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="wallet-reg-name"
+                      className="block text-xs font-bold text-ink"
+                    >
+                      {pick("称呼（选填）", "Display Name (optional)")}
+                    </label>
+                    <input
+                      id="wallet-reg-name"
+                      type="text"
+                      maxLength={80}
+                      value={regCustomerName}
+                      onChange={(e) => setRegCustomerName(e.target.value)}
+                      placeholder={pick("如：Alex / 小陈", "e.g. Alex")}
+                      className="mt-1 w-full rounded-xl border border-kraft-deep bg-parchment/45 px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
                   <label
-                    htmlFor="wallet-login-otp"
+                    htmlFor="wallet-reg-email"
                     className="block text-xs font-bold text-ink"
                   >
-                    {pick("6 位邮箱验证码", "6-Digit Email Code")}
+                    {pick(
+                      "电子邮箱（必填，自动绑定该邮箱名下优惠券）",
+                      "Email Address * (links any existing vouchers)"
+                    )}
                   </label>
-                  <div className="mt-1.5 flex flex-wrap gap-2">
-                    <div className="relative min-w-[160px] flex-1">
-                      <input
-                        id="wallet-login-otp"
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        required
-                        value={loginOtp}
-                        onChange={(e) =>
-                          setLoginOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
-                        }
-                        placeholder="123456"
-                        className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-3 pr-20 pl-3.5 font-mono text-sm tracking-widest text-ink outline-none focus:border-cinnabar focus:bg-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handlePasteOtp()}
-                        title={pick("从剪贴板粘贴验证码", "Paste from clipboard")}
-                        className="absolute top-1/2 right-2 inline-flex -translate-y-1/2 items-center gap-1 rounded-lg border border-kraft-deep bg-white px-2 py-1 text-[11px] font-bold text-ink-soft hover:border-cinnabar/40 hover:text-cinnabar"
-                      >
-                        <ClipboardPaste className="h-3 w-3" />
-                        <span>{pick("粘贴", "Paste")}</span>
-                      </button>
-                    </div>
+                  <div className="relative mt-1">
+                    <Mail
+                      className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="wallet-reg-email"
+                      type="email"
+                      required
+                      maxLength={254}
+                      autoComplete="email"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-2.5 pr-3.5 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="wallet-reg-password"
+                    className="block text-xs font-bold text-ink"
+                  >
+                    {pick("设置密码（至少 6 位）", "Password * (min 6 characters)")}
+                  </label>
+                  <div className="relative mt-1">
+                    <Lock
+                      className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="wallet-reg-password"
+                      type={showRegPassword ? "text" : "password"}
+                      required
+                      minLength={6}
+                      maxLength={128}
+                      autoComplete="new-password"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      placeholder={pick("至少 6 位字母或数字", "At least 6 characters")}
+                      className="w-full rounded-xl border border-kraft-deep bg-parchment/45 py-2.5 pr-11 pl-10 text-sm text-ink outline-none transition-colors focus:border-cinnabar focus:bg-white"
+                    />
                     <button
                       type="button"
-                      disabled={authLoading}
-                      onClick={() => void handleSendOtp()}
-                      className="shrink-0 rounded-xl border border-cinnabar/40 bg-[#fff5e4] px-4 py-3 text-xs font-extrabold text-cinnabar-dark hover:bg-cinnabar hover:text-white disabled:opacity-50"
+                      onClick={() => setShowRegPassword((prev) => !prev)}
+                      aria-label={
+                        showRegPassword
+                          ? pick("隐藏密码", "Hide password")
+                          : pick("显示密码", "Show password")
+                      }
+                      className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink"
                     >
-                      {pick("获取验证码", "Send Code")}
+                      {showRegPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
                     </button>
                   </div>
-                  {otpSentNotice && (
-                    <p className="mt-1.5 text-xs font-semibold text-jade">
-                      {otpSentNotice}
-                    </p>
-                  )}
                 </div>
-              )}
 
-              {authError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-xl border border-cinnabar/30 bg-cinnabar/10 p-3 text-xs font-medium text-cinnabar-dark"
-                >
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{authError}</span>
-                </div>
-              )}
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-kraft-deep/70 bg-parchment/40 p-2.5 text-xs leading-relaxed text-ink-soft">
+                  <input
+                    type="checkbox"
+                    checked={regMarketingOptIn}
+                    onChange={(e) => setRegMarketingOptIn(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-cinnabar"
+                  />
+                  <span>
+                    {pick(
+                      "接收煎饼刘的节日新品及老客专属优惠券通知（选填）。",
+                      "Receive seasonal Camden specials and exclusive loyalty vouchers (optional)."
+                    )}
+                  </span>
+                </label>
 
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-cinnabar px-6 py-3.5 text-sm font-bold text-parchment shadow-[0_10px_24px_-6px_rgba(184,37,28,0.45)] transition-all hover:-translate-y-0.5 hover:bg-cinnabar-dark disabled:opacity-55"
-              >
-                {authLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <UserCheck className="h-4 w-4" />
+                {authError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-xl border border-cinnabar/30 bg-cinnabar/10 p-3 text-xs font-medium text-cinnabar-dark"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{authError}</span>
+                  </div>
                 )}
-                <span>
-                  {pick("立即登录我的优惠券卡包", "Sign In to Coupon Wallet")}
-                </span>
-              </button>
-            </form>
 
-            {welcomeCoupon.enabled && (
-              <div className="mt-6 rounded-2xl border border-dashed border-cinnabar/35 bg-[#fbf6ec] p-4 text-center">
-                <p className="text-xs font-bold text-ink">
-                  {pick(
-                    "首次光临煎饼刘？还没领过新客立减券？",
-                    "First time visiting Jian Bing Liu?"
-                  )}
-                </p>
                 <button
-                  type="button"
-                  onClick={openCouponModal}
-                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#f0c26e] px-5 py-2.5 text-xs font-extrabold text-[#1a1614] shadow-xs transition-transform hover:scale-[1.02]"
+                  type="submit"
+                  disabled={authLoading}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-cinnabar px-6 py-3.5 text-sm font-bold text-parchment shadow-[0_10px_24px_-6px_rgba(184,37,28,0.45)] transition-all hover:-translate-y-0.5 hover:bg-cinnabar-dark disabled:opacity-55"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {pick(
-                    "免费领取新客满 £10 减 £2 优惠券",
-                    "Claim £2 Welcome Voucher Free"
+                  {authLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <UserPlus className="h-4 w-4" />
                   )}
+                  <span>
+                    {pick("创建账号并进入卡包", "Create Account & Open Wallet")}
+                  </span>
                 </button>
-              </div>
+              </form>
             )}
           </div>
         </div>
@@ -980,6 +1076,16 @@ export function CustomerWalletClient({
                 <Ticket className="h-3 w-3" />
                 {pick("我的优惠券卡包", "My Coupon Wallet")}
               </span>
+              {wallet.username && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                  @{wallet.username}
+                </span>
+              )}
+              {wallet.hasGoogleLinked && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/20 px-2 py-0.5 text-[10px] font-bold text-parchment">
+                  Google
+                </span>
+              )}
               <span className="text-xs text-parchment/85">{wallet.email}</span>
             </div>
             <h1 className="mt-2 font-display text-2xl font-bold text-white sm:text-3xl">
@@ -1061,46 +1167,6 @@ export function CustomerWalletClient({
             </p>
           </button>
         </div>
-
-        {/* Gentle 1-Step PIN Setup Banner if customer hasn't set a PIN yet */}
-        {!wallet.hasPin && (
-          <form
-            onSubmit={(e) => void handleSaveQuickPin(e)}
-            className="flex flex-col gap-3 border-b border-kraft-deep/70 bg-[#fff9eb] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <div className="flex items-start gap-2 text-xs text-[#78350f]">
-              <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[#d97706]" />
-              <span>
-                {pick(
-                  "设置一个 4 位数字取券密码（如手机尾号后 4 位），以后换手机也能随时登录管理：",
-                  "Set a 4-digit PIN (e.g. last 4 digits of phone) so you can sign in easily on any device:"
-                )}
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={8}
-                value={quickPin}
-                onChange={(e) =>
-                  setQuickPin(e.target.value.replace(/[^\d]/g, ""))
-                }
-                placeholder={pick("4-8位数字", "4–8 digits")}
-                className="w-28 rounded-lg border border-[#fcd34d] bg-white px-3 py-1.5 font-mono text-xs font-bold text-ink outline-none focus:border-cinnabar"
-              />
-              <button
-                type="submit"
-                disabled={savingQuickPin}
-                className="rounded-lg bg-ink px-3.5 py-1.5 text-xs font-bold text-white hover:bg-cinnabar disabled:opacity-50"
-              >
-                {savingQuickPin
-                  ? pick("保存中...", "Saving...")
-                  : pick("保存密码", "Save PIN")}
-              </button>
-            </div>
-          </form>
-        )}
 
         {/* Navigation Sub-tabs */}
         <div className="flex flex-wrap items-center gap-1.5 px-4 py-3 sm:px-6">
@@ -1250,11 +1316,31 @@ export function CustomerWalletClient({
                       "Your previous voucher has been used in-store. Check the Used tab for details!"
                     )
                   : pick(
-                      "留意门店节日活动，我们将不定期为你派发专属优惠券。",
-                      "Stay tuned for seasonal Camden specials and reward vouchers!"
+                      "若尚未领取新客满 £10 减 £2 欢迎券，可下方一键领取到当前账号。",
+                      "Claim your welcome voucher below if you haven't claimed one yet, or stay tuned for Camden specials!"
                     )}
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-3">
+                {welcomeCoupon.enabled &&
+                  redeemedCoupons.length === 0 &&
+                  expiredCoupons.length === 0 && (
+                    <button
+                      type="button"
+                      disabled={claimingWelcome}
+                      onClick={() => void handleClaimWelcomeInsideWallet()}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#f0c26e] px-5 py-2.5 text-xs font-extrabold text-[#1a1614] shadow-xs transition-transform hover:scale-[1.02] disabled:opacity-55"
+                    >
+                      {claimingWelcome ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      {pick(
+                        "一键领取我的新客优惠券",
+                        "Claim My Welcome Voucher"
+                      )}
+                    </button>
+                  )}
                 <Link
                   href="/menu"
                   className="inline-flex items-center gap-1.5 rounded-full bg-cinnabar px-5 py-2.5 text-xs font-bold text-parchment hover:bg-cinnabar-dark"
@@ -1550,20 +1636,28 @@ export function CustomerWalletClient({
         </div>
       )}
 
-      {/* ── Tab 5: Account & PIN Settings ── */}
+      {/* ── Tab 5: Account & Password Settings ── */}
       {activeTab === "settings" && (
         <form
           onSubmit={(e) => void handleSaveProfile(e)}
           className="mt-6 space-y-4 rounded-2xl border border-kraft-deep bg-white p-5 sm:p-7"
         >
-          <h2 className="text-base font-bold text-ink">
-            {pick("个人卡包与登录密码设置", "Wallet Profile & PIN Settings")}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-ink">
+              {pick("个人账号与安全设置", "Account & Password Settings")}
+            </h2>
+            {wallet.hasGoogleLinked && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-jade/35 bg-[#ecfdf3] px-3 py-1 text-xs font-bold text-[#135e18]">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {pick("已绑定 Google 登录", "Google Sign-In Linked")}
+              </span>
+            )}
+          </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-ink">
-                {pick("绑定邮箱（不可修改）", "Bound Email")}
+                {pick("绑定邮箱（不可修改）", "Account Email")}
               </label>
               <input
                 type="text"
@@ -1575,10 +1669,30 @@ export function CustomerWalletClient({
 
             <div>
               <label
+                htmlFor="wallet-profile-username"
+                className="block text-xs font-bold text-ink"
+              >
+                {pick("登录用户名（3-24 位字母/数字/下划线）", "Username (3–24 chars)")}
+              </label>
+              <input
+                id="wallet-profile-username"
+                type="text"
+                maxLength={24}
+                value={profileUsername}
+                onChange={(e) => setProfileUsername(e.target.value)}
+                placeholder={pick("例如：alex_camden", "e.g. alex_camden")}
+                className="mt-1 w-full rounded-xl border border-kraft-deep bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-cinnabar"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label
                 htmlFor="wallet-profile-name"
                 className="block text-xs font-bold text-ink"
               >
-                {pick("你的称呼", "Your Name")}
+                {pick("你的称呼", "Display Name")}
               </label>
               <input
                 id="wallet-profile-name"
@@ -1590,38 +1704,51 @@ export function CustomerWalletClient({
                 className="mt-1 w-full rounded-xl border border-kraft-deep bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-cinnabar"
               />
             </div>
-          </div>
 
-          <div>
-            <label
-              htmlFor="wallet-profile-pin"
-              className="block text-xs font-bold text-ink"
-            >
-              {wallet.hasPin
-                ? pick(
-                    "修改数字取券密码（留空则保持原密码不变）",
-                    "Change Numeric PIN (leave blank to keep current PIN)"
-                  )
-                : pick(
-                    "设置 4–8 位数字取券密码（方便在其他设备登录）",
-                    "Set 4–8 Digit Numeric PIN"
+            <div>
+              <label
+                htmlFor="wallet-profile-password"
+                className="block text-xs font-bold text-ink"
+              >
+                {wallet.hasPassword
+                  ? pick(
+                      "修改登录密码（留空则保持原密码不变）",
+                      "Change Password (leave blank to keep current)"
+                    )
+                  : pick(
+                      "设置登录密码（至少 6 位，设置后可用用户名+密码登录）",
+                      "Set Password (min 6 chars, enables password login)"
+                    )}
+              </label>
+              <div className="relative mt-1">
+                <input
+                  id="wallet-profile-password"
+                  type={showProfilePassword ? "text" : "password"}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={profileNewPassword}
+                  onChange={(e) => setProfileNewPassword(e.target.value)}
+                  placeholder={pick("至少 6 位字母或数字", "At least 6 characters")}
+                  className="w-full rounded-xl border border-kraft-deep bg-white py-2.5 pr-11 pl-3.5 text-sm text-ink outline-none focus:border-cinnabar"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowProfilePassword((prev) => !prev)}
+                  aria-label={
+                    showProfilePassword
+                      ? pick("隐藏密码", "Hide password")
+                      : pick("显示密码", "Show password")
+                  }
+                  className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink"
+                >
+                  {showProfilePassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
                   )}
-            </label>
-            <input
-              id="wallet-profile-pin"
-              type="text"
-              inputMode="numeric"
-              maxLength={8}
-              value={profileNewPin}
-              onChange={(e) =>
-                setProfileNewPin(e.target.value.replace(/[^\d]/g, ""))
-              }
-              placeholder={pick(
-                "输入 4 至 8 位纯数字（如 8866）",
-                "4 to 8 digits (e.g. 8866)"
-              )}
-              className="mt-1 w-full max-w-xs rounded-xl border border-kraft-deep bg-white px-3.5 py-2.5 font-mono text-sm text-ink outline-none focus:border-cinnabar"
-            />
+                </button>
+              </div>
+            </div>
           </div>
 
           <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-kraft-deep/80 bg-parchment/50 p-3.5 text-xs leading-relaxed text-ink">

@@ -5,13 +5,13 @@ import jsQR from "jsqr";
 import {
   AlertTriangle,
   Ban,
+  BookOpen,
   Camera,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Clock,
   ClipboardList,
+  Clock,
   Download,
+  Eraser,
   Gift,
   Loader2,
   QrCode,
@@ -21,8 +21,10 @@ import {
   Search,
   Send,
   Settings2,
+  Sparkles,
   Stamp,
   Ticket,
+  User,
   X,
   XCircle,
 } from "lucide-react";
@@ -53,24 +55,19 @@ interface AdminCouponsClientProps {
   initialSiteContent: SiteContentConfig;
 }
 
-type CounterListTab =
-  | "active"
-  | "redeemed"
-  | "expired"
-  | "all"
-  | "logs"
-  | "stamps";
+type WorkspaceMode = "counter" | "records" | "manage";
+type RecordsTab = "active" | "stamps" | "used" | "logs";
 
 const STATUS_BADGE: Record<
   CouponEffectiveStatus,
   { label: string; className: string }
 > = {
   active: {
-    label: "🟢 未使用过",
+    label: "🟢 可用（未核销）",
     className: "bg-[#d1f7c4] text-[#135e18]",
   },
   redeemed: {
-    label: "⚪ 已使用过",
+    label: "⚪ 已用过",
     className: "bg-[#e5e7eb] text-[#374151]",
   },
   expired: {
@@ -88,27 +85,27 @@ const LOG_EVENT_BADGE: Record<
   { label: string; className: string }
 > = {
   redeemed: {
-    label: "✅ 核销成功",
+    label: "✅ 确认减免",
     className: "bg-[#d1f7c4] text-[#135e18]",
   },
   scanned_valid: {
-    label: "🟢 扫码验真·可用",
+    label: "🟢 扫码验真",
     className: "bg-[#e3fcef] text-[#0f5132]",
   },
   scanned_used: {
-    label: "🔴 拦截·已使用过",
+    label: "🔴 拦截重复",
     className: "bg-[#fee2e2] text-[#991b1b]",
   },
   scanned_expired: {
-    label: "🟠 拦截·已过期",
+    label: "🟠 拦截过期",
     className: "bg-[#ffebc4] text-[#8a5000]",
   },
   scanned_void: {
-    label: "⛔ 拦截·已作废",
+    label: "⛔ 拦截作废",
     className: "bg-[#fee2e2] text-[#991b1b]",
   },
   scanned_invalid: {
-    label: "⛔ 拦截·假码/错码",
+    label: "⛔ 拦截错码",
     className: "bg-[#fee2e2] text-[#991b1b]",
   },
   issued: {
@@ -116,11 +113,11 @@ const LOG_EVENT_BADGE: Record<
     className: "bg-[#e0f2fe] text-[#075985]",
   },
   admin_issued: {
-    label: "🎁 店长派券",
+    label: "🎁 店长发券",
     className: "bg-[#f3e8ff] text-[#6b21a8]",
   },
   unredeemed: {
-    label: "↩️ 撤销误核销",
+    label: "↩️ 退回核销",
     className: "bg-[#f3f4f6] text-[#374151]",
   },
   voided: {
@@ -128,6 +125,36 @@ const LOG_EVENT_BADGE: Record<
     className: "bg-[#fed3d1] text-[#8e1f0b]",
   },
 };
+
+const QUICK_VOUCHER_TEMPLATES = [
+  {
+    id: "vip2",
+    label: "🧧 熟客满£10减£2",
+    titleZh: "熟客专属回馈券",
+    titleEn: "VIP Loyalty Voucher",
+    discountZh: "满 £10 减 £2",
+    discountEn: "£2 OFF (£10+ order)",
+    validDays: 30,
+  },
+  {
+    id: "free_bing",
+    label: "🥞 免费招牌煎饼券",
+    titleZh: "店主心意免费煎饼券",
+    titleEn: "Complimentary Jian Bing",
+    discountZh: "免费任选招牌煎饼 1 份",
+    discountEn: "1 Free Signature Jian Bing",
+    validDays: 45,
+  },
+  {
+    id: "free_drink",
+    label: "🥤 免费豆浆/柠檬茶",
+    titleZh: "老客赠饮兑换券",
+    titleEn: "Free House Drink Voucher",
+    discountZh: "免费豆浆 / 柠檬茶 1 杯",
+    discountEn: "1 Free Soya Milk or Lemon Tea",
+    validDays: 45,
+  },
+] as const;
 
 function extractCouponCodeFromScan(raw: string): string | null {
   const trimmed = raw.trim();
@@ -147,11 +174,7 @@ function extractCouponCodeFromScan(raw: string): string | null {
   if (stampMatch) return stampMatch[0];
   const match = trimmed.toUpperCase().match(/\bJBL-[A-Z0-9]{4,12}\b/);
   if (match) return match[0];
-  if (trimmed.includes("@")) return trimmed.toLowerCase();
-  if (/^[A-Z0-9]{4,12}$/i.test(trimmed)) {
-    return `JBL-${trimmed.toUpperCase()}`;
-  }
-  return null;
+  return trimmed;
 }
 
 function getRemainingDays(expiresAt: string): number {
@@ -179,6 +202,10 @@ export function AdminCouponsClient({
   initialQueryCode,
   initialSiteContent,
 }: AdminCouponsClientProps) {
+  // Primary 3-mode workspace (counter is default & zero-clutter for Mom)
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("counter");
+  const [showGuide, setShowGuide] = useState(true);
+
   const [coupons, setCoupons] = useState<WelcomeCouponRecord[]>(initialCoupons);
   const [stats, setStats] = useState<CouponStatsSummary>(initialStats);
   const [logs, setLogs] = useState<CouponActivityLogRecord[]>(initialLogs);
@@ -186,52 +213,55 @@ export function AdminCouponsClient({
     useState<StampCardRecord[]>(initialStampCards);
   const [stampLogs, setStampLogs] =
     useState<StampActivityLogRecord[]>(initialStampLogs);
+
+  // Active customer state on the Counter workspace
   const [codeInput, setCodeInput] = useState(initialQueryCode);
   const [selectedCoupon, setSelectedCoupon] =
     useState<WelcomeCouponRecord | null>(initialLookup);
   const [selectedStampCard, setSelectedStampCard] =
     useState<StampCardRecord | null>(initialStampLookup);
-  const [stampRewardNotice, setStampRewardNotice] = useState<{
-    message: string;
-    rewardCode?: string | null;
-  } | null>(null);
-  const [showStampForceConfirm, setShowStampForceConfirm] = useState(false);
-  const [isStamping, setIsStamping] = useState(false);
+  const [lookedUpCustomerCoupons, setLookedUpCustomerCoupons] = useState<
+    WelcomeCouponRecord[]
+  >([]);
   const [notFoundCode, setNotFoundCode] = useState<string | null>(
     initialQueryCode && !initialLookup && !initialStampLookup
       ? initialQueryCode
       : null
   );
   const [justRedeemedCode, setJustRedeemedCode] = useState<string | null>(null);
+  const [stampRewardNotice, setStampRewardNotice] = useState<{
+    message: string;
+    rewardCode?: string | null;
+  } | null>(null);
+  const [showStampForceConfirm, setShowStampForceConfirm] = useState(false);
+
+  // Loading states
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [isRedeeming, setIsRedeeming] = useState(false);
+  const [isStamping, setIsStamping] = useState(false);
   const [isRefreshingList, setIsRefreshingList] = useState(false);
 
-  // Camera scanner state (works universally across iOS Safari, Android & Desktop via jsQR)
+  // Camera scanner state
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerError, setScannerError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const statusCardRef = useRef<HTMLDivElement | null>(null);
 
-  // List & tabs state
-  const [listTab, setListTab] = useState<CounterListTab>("active");
+  // Records tab states
+  const [recordsTab, setRecordsTab] = useState<RecordsTab>("active");
   const [searchFilter, setSearchFilter] = useState("");
 
-  // Collapsible admin panels so Mom's daily counter view stays ultra-clean
-  const [showIssuePanel, setShowIssuePanel] = useState(false);
-  const [showConfigPanel, setShowConfigPanel] = useState(false);
-
-  // Manual voucher issuance form state
+  // Manage tab: manual VIP issuance form
   const [issueEmail, setIssueEmail] = useState("");
   const [issueName, setIssueName] = useState("");
-  const [issueTitleZh, setIssueTitleZh] = useState("老客专属回馈立减券");
+  const [issueTitleZh, setIssueTitleZh] = useState("熟客专属回馈券");
   const [issueTitleEn, setIssueTitleEn] = useState("VIP Loyalty Voucher");
   const [issueDiscountZh, setIssueDiscountZh] = useState("满 £10 减 £2");
   const [issueDiscountEn, setIssueDiscountEn] = useState("£2 OFF (£10+ order)");
   const [issueValidDays, setIssueValidDays] = useState(30);
   const [isIssuing, setIsIssuing] = useState(false);
 
-  // Campaign config state
+  // Manage tab: campaign config state
   const [siteContent, setSiteContent] = useState(initialSiteContent);
   const [couponConfig, setCouponConfig] = useState<WelcomeCouponConfig>(() =>
     structuredClone(initialSiteContent.welcomeCoupon)
@@ -240,10 +270,53 @@ export function AdminCouponsClient({
     structuredClone(initialSiteContent.loyaltyStampCard)
   );
   const [isSavingConfig, setIsSavingConfig] = useState(false);
+
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const hasResultOnCounter = Boolean(
+    selectedCoupon || selectedStampCard || notFoundCode
+  );
+
+  // Combine server-returned customer coupons + local coupons snapshot for the current customer
+  const activeCustomerVouchers = useMemo(() => {
+    const emailKey =
+      selectedCoupon?.normalizedEmail ||
+      selectedStampCard?.normalizedEmail ||
+      null;
+    if (!emailKey) return [];
+    const merged = new Map<string, WelcomeCouponRecord>();
+    for (const c of coupons) {
+      if (c.normalizedEmail === emailKey) merged.set(c.couponCode, c);
+    }
+    for (const c of lookedUpCustomerCoupons) {
+      if (c.normalizedEmail === emailKey) merged.set(c.couponCode, c);
+    }
+    return Array.from(merged.values()).filter(
+      (c) =>
+        c.effectiveStatus === "active" &&
+        c.couponCode !== selectedCoupon?.couponCode
+    );
+  }, [coupons, lookedUpCustomerCoupons, selectedCoupon, selectedStampCard]);
+
+  const recentActiveCoupons = useMemo(
+    () => coupons.filter((c) => c.effectiveStatus === "active"),
+    [coupons]
+  );
+
+  const handleClearCounter = () => {
+    setCodeInput("");
+    setSelectedCoupon(null);
+    setSelectedStampCard(null);
+    setLookedUpCustomerCoupons([]);
+    setNotFoundCode(null);
+    setJustRedeemedCode(null);
+    setStampRewardNotice(null);
+    setShowStampForceConfirm(false);
+    setFeedback(null);
+  };
 
   const refreshAll = async (focusCode?: string, showSpinner = false) => {
     if (showSpinner) setIsRefreshingList(true);
@@ -259,9 +332,7 @@ export function AdminCouponsClient({
       };
       setCoupons(data.coupons);
       setStats(data.stats);
-      if (Array.isArray(data.logs)) {
-        setLogs(data.logs);
-      }
+      if (Array.isArray(data.logs)) setLogs(data.logs);
       if (Array.isArray(data.stampCards)) {
         setStampCards(data.stampCards);
         if (selectedStampCard) {
@@ -271,9 +342,7 @@ export function AdminCouponsClient({
           if (updatedCard) setSelectedStampCard(updatedCard);
         }
       }
-      if (Array.isArray(data.stampLogs)) {
-        setStampLogs(data.stampLogs);
-      }
+      if (Array.isArray(data.stampLogs)) setStampLogs(data.stampLogs);
       if (focusCode) {
         const updated = data.coupons.find((c) => c.couponCode === focusCode);
         if (updated) setSelectedCoupon(updated);
@@ -285,61 +354,50 @@ export function AdminCouponsClient({
 
   const handleLookup = async (
     event?: React.FormEvent,
-    overrideCode?: string
+    overrideQuery?: string
   ) => {
     event?.preventDefault();
-    const rawTrimmed = (overrideCode ?? codeInput).trim();
+    const rawTrimmed = (overrideQuery ?? codeInput).trim();
     if (!rawTrimmed) return;
 
+    setWorkspaceMode("counter");
     setIsLookingUp(true);
     setFeedback(null);
     setNotFoundCode(null);
     setJustRedeemedCode(null);
     setStampRewardNotice(null);
     setShowStampForceConfirm(false);
-
-    const upper = rawTrimmed.toUpperCase().replace(/\s+/g, "");
-    const isStampQuery = upper.startsWith("STAMP-") || rawTrimmed.includes("@");
+    setCodeInput(rawTrimmed);
 
     try {
-      if (isStampQuery) {
-        const queryVal = upper.startsWith("STAMP-") ? upper : rawTrimmed.trim();
-        setCodeInput(queryVal);
-        const res = await fetch(
-          `/api/admin/coupons?stamp=${encodeURIComponent(queryVal)}`,
-          { cache: "no-store" }
-        );
-        const data = (await res.json()) as {
-          ok?: boolean;
-          stampCard?: StampCardRecord | null;
-        };
+      const res = await fetch(
+        `/api/admin/coupons?q=${encodeURIComponent(rawTrimmed)}&scan=1`,
+        { cache: "no-store" }
+      );
+      const data = (await res.json()) as {
+        ok?: boolean;
+        coupon?: WelcomeCouponRecord | null;
+        stampCard?: StampCardRecord | null;
+        customerCoupons?: WelcomeCouponRecord[];
+      };
+
+      const foundCustomerCoupons = Array.isArray(data.customerCoupons)
+        ? data.customerCoupons
+        : [];
+      setLookedUpCustomerCoupons(foundCustomerCoupons);
+
+      if (!data.coupon && !data.stampCard) {
         setSelectedCoupon(null);
-        if (!res.ok || !data.stampCard) {
-          setSelectedStampCard(null);
-          setNotFoundCode(queryVal);
-        } else {
-          setSelectedStampCard(data.stampCard);
-        }
+        setSelectedStampCard(null);
+        setNotFoundCode(rawTrimmed.toUpperCase());
       } else {
-        const target = upper.startsWith("JBL-") ? upper : `JBL-${upper}`;
-        setCodeInput(target);
-        const res = await fetch(
-          `/api/admin/coupons?code=${encodeURIComponent(target)}&scan=1`,
-          { cache: "no-store" }
-        );
-        const data = (await res.json()) as {
-          ok?: boolean;
-          coupon?: WelcomeCouponRecord | null;
-          stampCard?: StampCardRecord | null;
-        };
-        if (!res.ok || !data.coupon) {
-          setSelectedCoupon(null);
-          setSelectedStampCard(null);
-          setNotFoundCode(target);
-        } else {
-          setSelectedCoupon(data.coupon);
-          setSelectedStampCard(data.stampCard ?? null);
-        }
+        // If looked up by Stamp Card / Email / Username and they have 1 active coupon, auto-surface it!
+        const fallbackActive =
+          foundCustomerCoupons.find((c) => c.effectiveStatus === "active") ??
+          foundCustomerCoupons[0] ??
+          null;
+        setSelectedCoupon(data.coupon ?? fallbackActive);
+        setSelectedStampCard(data.stampCard ?? null);
       }
 
       await refreshAll();
@@ -363,7 +421,7 @@ export function AdminCouponsClient({
   ) => {
     if (
       action === "stamp_undo" &&
-      !window.confirm("确定要撤销刚刚的 1 个印章吗？")
+      !window.confirm("确定要撤回刚刚给这位顾客盖的 1 个章吗？")
     ) {
       return;
     }
@@ -413,7 +471,7 @@ export function AdminCouponsClient({
       }
 
       setStampRewardNotice({
-        message: data.message || "🟥 盖章成功！",
+        message: data.message || "🟥 盖章成功！已给顾客加 1 个章。",
         rewardCode: data.unlockedReward?.couponCode ?? null,
       });
       await refreshAll();
@@ -436,7 +494,7 @@ export function AdminCouponsClient({
 
       if (!navigator.mediaDevices?.getUserMedia) {
         setScannerError(
-          "当前环境未开启摄像头权限——您也可以直接打开手机自带「相机 App」扫顾客二维码自动跳回本页核销！"
+          "当前网页未开启摄像头权限。您也可以直接用手机自带「相机」扫描顾客二维码，一样会跳回本页面！"
         );
         return;
       }
@@ -482,7 +540,7 @@ export function AdminCouponsClient({
           try {
             navigator.vibrate?.(80);
           } catch {
-            // Ignore vibration unsupported
+            // Ignore
           }
           setScannerOpen(false);
           void handleLookup(undefined, parsedCode);
@@ -498,7 +556,6 @@ export function AdminCouponsClient({
             video.videoWidth > 0 &&
             video.videoHeight > 0
           ) {
-            // 1. Try hardware BarcodeDetector if supported
             if (nativeDetector) {
               try {
                 const hits = await nativeDetector.detect(video);
@@ -510,7 +567,6 @@ export function AdminCouponsClient({
               }
             }
 
-            // 2. Universal jsQR fallback (works on 100% of iPhones / Safari / WeChat / Android)
             if (ctx) {
               try {
                 const scale = Math.min(1, 640 / video.videoWidth);
@@ -533,7 +589,7 @@ export function AdminCouponsClient({
                   return;
                 }
               } catch {
-                // Ignore transient frame read error
+                // Ignore frame error
               }
             }
           }
@@ -546,7 +602,7 @@ export function AdminCouponsClient({
         timerId = window.setTimeout(() => void scanFrame(), 120);
       } catch {
         setScannerError(
-          "未允许访问摄像头。请在浏览器弹出框点「允许」，或直接用手机系统自带「相机 App」扫顾客二维码！"
+          "请点击浏览器上方「允许使用摄像头」，或直接用手机自带「相机 App」对着二维码一扫就能打开。"
         );
       }
     };
@@ -567,14 +623,14 @@ export function AdminCouponsClient({
   ) => {
     if (
       action === "void" &&
-      !window.confirm(`确定要永久作废券码 ${code} 吗？作废后不可恢复。`)
+      !window.confirm(`确定要作废券码 ${code} 吗？作废后这张券就不能再用了。`)
     ) {
       return;
     }
     if (
       action === "unredeem" &&
       !window.confirm(
-        `确定要撤销刚刚对 ${code} 的核销，将其恢复为「未使用过」状态吗？`
+        `确定要撤销对 ${code} 的核销，把它恢复成「还没用过」吗？`
       )
     ) {
       return;
@@ -592,6 +648,7 @@ export function AdminCouponsClient({
       const data = (await res.json()) as {
         ok?: boolean;
         coupon?: WelcomeCouponRecord;
+        stampCard?: StampCardRecord | null;
         message?: string;
       };
       if (!res.ok || !data.ok) {
@@ -605,6 +662,8 @@ export function AdminCouponsClient({
       }
 
       if (data.coupon) setSelectedCoupon(data.coupon);
+      if (data.stampCard) setSelectedStampCard(data.stampCard);
+
       if (action === "redeem") {
         setJustRedeemedCode(code);
         try {
@@ -620,7 +679,7 @@ export function AdminCouponsClient({
         type: "success",
         text:
           action === "redeem"
-            ? `✅ 核销成功！${code} 已自动记为「已使用过」并写入流水记录。`
+            ? `✅ 已确认减免！券码 ${code} 已自动锁死为「已使用过」。`
             : data.message || `操作成功（${code}）。`,
       });
       await refreshAll(code);
@@ -629,6 +688,16 @@ export function AdminCouponsClient({
     } finally {
       setIsRedeeming(false);
     }
+  };
+
+  const handleApplyTemplate = (
+    tpl: (typeof QUICK_VOUCHER_TEMPLATES)[number]
+  ) => {
+    setIssueTitleZh(tpl.titleZh);
+    setIssueTitleEn(tpl.titleEn);
+    setIssueDiscountZh(tpl.discountZh);
+    setIssueDiscountEn(tpl.discountEn);
+    setIssueValidDays(tpl.validDays);
   };
 
   const handleIssueVoucher = async (event: React.FormEvent) => {
@@ -666,12 +735,11 @@ export function AdminCouponsClient({
       }
       setIssueEmail("");
       setIssueName("");
-      setShowIssuePanel(false);
       setFeedback({
         type: "success",
         text:
           data.message ||
-          `✅ 已派发优惠券 ${data.coupon?.couponCode ?? ""}！`,
+          `✅ 已发券成功（券码 ${data.coupon?.couponCode ?? ""}），已存入顾客卡包！`,
       });
       await refreshAll();
     } catch {
@@ -739,7 +807,7 @@ export function AdminCouponsClient({
       setStampConfig(structuredClone(data.content.loyaltyStampCard));
       setFeedback({
         type: "success",
-        text: "✅ 新客领券活动规则已保存并实时生效。",
+        text: "✅ 活动规则已保存并立刻在官网生效！",
       });
     } catch (error) {
       setFeedback({
@@ -751,17 +819,15 @@ export function AdminCouponsClient({
     }
   };
 
-  const tabFilteredCoupons = useMemo(() => {
+  const filteredRecordsCoupons = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
     return coupons.filter((item) => {
-      if (listTab === "active" && item.effectiveStatus !== "active") {
-        return false;
-      }
-      if (listTab === "redeemed" && item.effectiveStatus !== "redeemed") {
+      if (recordsTab === "active" && item.effectiveStatus !== "active") {
         return false;
       }
       if (
-        listTab === "expired" &&
+        recordsTab === "used" &&
+        item.effectiveStatus !== "redeemed" &&
         item.effectiveStatus !== "expired" &&
         item.effectiveStatus !== "void"
       ) {
@@ -774,35 +840,60 @@ export function AdminCouponsClient({
         item.customerName.toLowerCase().includes(q)
       );
     });
-  }, [coupons, listTab, searchFilter]);
+  }, [coupons, recordsTab, searchFilter]);
+
+  const filteredStampCards = useMemo(() => {
+    const q = searchFilter.trim().toLowerCase();
+    if (!q) return stampCards;
+    return stampCards.filter(
+      (sc) =>
+        sc.cardCode.toLowerCase().includes(q) ||
+        sc.email.toLowerCase().includes(q) ||
+        sc.customerName.toLowerCase().includes(q)
+    );
+  }, [stampCards, searchFilter]);
 
   const optInCount = useMemo(
     () => coupons.filter((c) => c.marketingOptIn).length,
     [coupons]
   );
 
+  // Next stamp milestone hint for Mom
+  const nextMilestoneHint = useMemo(() => {
+    if (!selectedStampCard) return null;
+    const nextTarget = stampConfig.milestones.find(
+      (m) => m.slot > selectedStampCard.cycleStamps
+    );
+    if (!nextTarget) return null;
+    const remaining = nextTarget.slot - selectedStampCard.cycleStamps;
+    if (remaining === 1) {
+      return `✨ 再盖 1 个章就满第 ${nextTarget.slot} 格，系统会自动送顾客「${nextTarget.discountLabelZh}」！`;
+    }
+    return `再盖 ${remaining} 个章可解锁「${nextTarget.discountLabelZh}」`;
+  }, [selectedStampCard, stampConfig.milestones]);
+
   return (
-    <div className="space-y-5 pb-16">
-      {/* Header */}
+    <div className="mx-auto max-w-4xl space-y-5 pb-16">
+      {/* ── Top Title & Quick Refresh ── */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-[#1a1a1a] sm:text-2xl">
-            柜台优惠券极速核销台
+          <h1 className="text-xl font-black text-[#1a1a1a] sm:text-2xl">
+            煎饼刘 · 柜台收银扫码台
           </h1>
-          <p className="mt-1 text-xs text-[#616161] sm:text-sm">
-            点下方大按钮直接扫码（苹果/安卓均支持），「未使用过 / 已使用过 / 已过期」结果秒出，每次扫码与核销自动记账。
+          <p className="mt-0.5 text-xs text-[#616161] sm:text-sm">
+            界面已为您简化为 3 个板块：平时只看第 1 项「扫码核销与盖章」就够了。
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => void refreshAll(selectedCoupon?.couponCode, true)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4d4d4] bg-white px-3.5 py-2 text-xs font-bold text-[#1a1a1a] shadow-2xs hover:bg-[#f5f5f5]"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4d4d4] bg-white px-4 py-2.5 text-xs font-extrabold text-[#1a1a1a] shadow-2xs hover:bg-[#f5f5f5]"
         >
           <RefreshCw
-            className={`h-3.5 w-3.5 ${isRefreshingList ? "animate-spin" : ""}`}
+            className={`h-4 w-4 ${isRefreshingList ? "animate-spin" : ""}`}
           />
-          刷新最新数据
+          刷新数据
         </button>
       </div>
 
@@ -815,715 +906,969 @@ export function AdminCouponsClient({
         </p>
       )}
 
-      {/* ── Primary 1-Tap Counter Scanner & Input Card ── */}
-      <div className="rounded-2xl border-2 border-[#e3e3e3] bg-white p-4 shadow-xs sm:p-6">
+      {/* ── Simple 3-Mode Top Workspace Tabs ── */}
+      <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#e3e3e3] bg-white p-1.5 shadow-2xs">
         <button
           type="button"
-          onClick={() => setScannerOpen((prev) => !prev)}
-          className={`flex min-h-[58px] w-full items-center justify-center gap-2.5 rounded-xl px-5 py-4 text-base font-extrabold text-white shadow-md transition-all active:scale-[0.99] sm:text-lg ${
-            scannerOpen
-              ? "bg-[#374151] hover:bg-[#1f2937]"
-              : "bg-[#b8251c] hover:bg-[#991b14]"
+          onClick={() => setWorkspaceMode("counter")}
+          className={`flex min-h-[50px] items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-black transition-all sm:text-sm ${
+            workspaceMode === "counter"
+              ? "bg-[#b8251c] text-white shadow-sm"
+              : "text-[#4b5563] hover:bg-[#f3f4f6]"
           }`}
         >
-          {scannerOpen ? (
-            <>
-              <X className="h-6 w-6" />
-              关闭摄像头
-            </>
-          ) : (
-            <>
-              <Camera className="h-6 w-6" />
-              📷 点此打开相机扫顾客二维码
-            </>
+          <Camera className="h-4 w-4 shrink-0" />
+          <span>1. 扫码核销/盖章</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setWorkspaceMode("records")}
+          className={`flex min-h-[50px] items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-black transition-all sm:text-sm ${
+            workspaceMode === "records"
+              ? "bg-[#1a1a1a] text-white shadow-sm"
+              : "text-[#4b5563] hover:bg-[#f3f4f6]"
+          }`}
+        >
+          <ClipboardList className="h-4 w-4 shrink-0" />
+          <span>2. 顾客券单账本</span>
+          {stats.active > 0 && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                workspaceMode === "records"
+                  ? "bg-[#f0c26e] text-[#1a1a1a]"
+                  : "bg-[#d1f7c4] text-[#135e18]"
+              }`}
+            >
+              {stats.active}
+            </span>
           )}
         </button>
 
-        {scannerOpen && (
-          <div className="mt-3 overflow-hidden rounded-xl border border-[#dcdcdc] bg-[#1a1a1a] p-3 text-white">
-            {scannerError ? (
-              <p className="p-3 text-sm font-medium leading-relaxed text-[#ffd6a4]">
-                {scannerError}
-              </p>
-            ) : (
-              <div className="space-y-2.5 text-center">
-                <div className="relative mx-auto max-w-sm overflow-hidden rounded-lg border-2 border-[#f0c26e]/70 bg-black">
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    className="max-h-72 w-full object-cover"
-                  />
-                </div>
-                <p className="text-xs font-medium text-[#e5e5e5] sm:text-sm">
-                  请将顾客手机上的优惠券二维码对准方框，识别后会自动弹出核销大屏！
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-
-        <form
-          onSubmit={(e) => void handleLookup(e)}
-          className="mt-3.5 flex flex-col gap-2 sm:flex-row"
+        <button
+          type="button"
+          onClick={() => setWorkspaceMode("manage")}
+          className={`flex min-h-[50px] items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-black transition-all sm:text-sm ${
+            workspaceMode === "manage"
+              ? "bg-[#1a1a1a] text-white shadow-sm"
+              : "text-[#4b5563] hover:bg-[#f3f4f6]"
+          }`}
         >
-          <div className="relative flex-1">
-            <QrCode
-              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#737373]"
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={codeInput}
-              onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-              placeholder="或手动输 6 位券码（7K3M2A）、集点卡（STAMP-XXXX）或顾客邮箱"
-              className="w-full rounded-xl border border-[#c9cccf] py-3 pr-3.5 pl-10 font-mono text-sm font-bold text-[#1a1a1a] outline-none focus:border-[#1a1a1a] sm:text-base"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={!writable || isLookingUp}
-            className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-[#1a1a1a] px-6 py-3 text-sm font-extrabold text-white hover:bg-[#303030] disabled:opacity-50 sm:text-base"
-          >
-            {isLookingUp ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Search className="h-4 w-4" />
-            )}
-            立即查验状态
-          </button>
-        </form>
+          <Settings2 className="h-4 w-4 shrink-0" />
+          <span>3. 发券与规则设置</span>
+        </button>
       </div>
 
-      {/* ── Giant Unmistakable 4-State Traffic-Light Result Screen ── */}
-      <div ref={statusCardRef}>
-        {notFoundCode && (
-          <div
-            role="alert"
-            className="rounded-2xl border-4 border-[#dc2626] bg-[#fef2f2] p-5 text-[#7f1d1d] shadow-lg sm:p-7"
-          >
-            <div className="flex items-start gap-3.5">
-              <XCircle className="mt-0.5 h-10 w-10 shrink-0 text-[#dc2626]" />
-              <div className="space-y-1.5">
-                <span className="inline-block rounded-full bg-[#dc2626] px-3 py-1 text-xs font-extrabold text-white">
-                  ⛔ 状态：无效券码（已自动记录拦截）
-                </span>
-                <p className="text-2xl font-black text-[#b91c1c] sm:text-3xl">
-                  查无此码（{notFoundCode}）！切勿减免！
-                </p>
-                <p className="text-sm font-bold text-[#7f1d1d] sm:text-base">
-                  数据库里根本没有这张优惠券，请核对是否输错字母，谨防假截图！
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {selectedCoupon && (
-          <div
-            className={`rounded-2xl border-4 p-5 shadow-lg sm:p-7 ${
-              selectedCoupon.effectiveStatus === "active"
-                ? "border-[#15803d] bg-[#f0fdf4]"
-                : justRedeemedCode === selectedCoupon.couponCode
-                  ? "border-[#047857] bg-[#ecfdf5]"
-                  : selectedCoupon.effectiveStatus === "expired"
-                    ? "border-[#d97706] bg-[#fffbeb]"
-                    : "border-[#dc2626] bg-[#fef2f2]"
-            }`}
-          >
-            {selectedCoupon.effectiveStatus === "active" ? (
-              /* STATE 1: UNUSED / ACTIVE (未使用过) */
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex items-start gap-3.5">
-                    <CheckCircle2 className="mt-1 h-10 w-10 shrink-0 text-[#15803d]" />
-                    <div>
-                      <span className="inline-block rounded-full bg-[#15803d] px-3.5 py-1 text-xs font-extrabold text-white sm:text-sm">
-                        🟢 状态：未使用过 · 现在可用！
-                      </span>
-                      <p className="mt-2 text-2xl font-black text-[#14532d] sm:text-3xl">
-                        {selectedCoupon.discountLabelZh}
-                      </p>
-                      <p className="mt-1 font-mono text-lg font-extrabold tracking-wider text-[#1a1a1a]">
-                        券码：{selectedCoupon.couponCode}
-                        <span className="ml-2 rounded-md bg-white px-2 py-0.5 font-sans text-xs font-bold text-[#15803d]">
-                          剩余 {getRemainingDays(selectedCoupon.expiresAt)} 天有效
-                        </span>
-                      </p>
-                      <p className="mt-1 text-xs font-medium text-[#374151] sm:text-sm">
-                        顾客：{selectedCoupon.customerName || "未填称呼"}（
-                        {selectedCoupon.email}） · 到期日：
-                        {selectedCoupon.expiresAt.slice(0, 10)}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 rounded-xl border border-[#f59e0b]/50 bg-[#fffbeb] px-4 py-3 text-xs font-bold text-[#92400e] sm:text-sm">
-                  <AlertTriangle className="h-5 w-5 shrink-0 text-[#d97706]" />
-                  <span>
-                    核销提醒：仅限柜台点餐且单笔满 £10 可用（外卖平台订单不可用）
-                  </span>
-                </div>
-
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <button
-                    type="button"
-                    disabled={!writable || isRedeeming}
-                    onClick={() =>
-                      void handleAction(selectedCoupon.couponCode, "redeem")
-                    }
-                    className="flex min-h-[64px] flex-1 items-center justify-center gap-2.5 rounded-2xl bg-[#15803d] px-6 py-4 text-lg font-black text-white shadow-md transition-all hover:bg-[#166534] active:scale-[0.99] disabled:opacity-50 sm:text-xl"
-                  >
-                    {isRedeeming ? (
-                      <Loader2 className="h-6 w-6 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="h-6 w-6" />
-                    )}
-                    ✅ 确认核销（自动记为已使用过）
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!writable || isRedeeming}
-                    onClick={() =>
-                      void handleAction(selectedCoupon.couponCode, "void")
-                    }
-                    className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#d4d4d4] bg-white px-4 py-3 text-xs font-bold text-[#8e1f0b] hover:bg-[#fff2f0] disabled:opacity-45"
-                  >
-                    <Ban className="h-4 w-4" />
-                    永久作废
-                  </button>
-                </div>
-              </div>
-            ) : justRedeemedCode === selectedCoupon.couponCode ? (
-              /* JUST REDEEMED CELEBRATION */
-              <div className="space-y-3.5">
-                <div className="flex items-start gap-3.5">
-                  <CheckCircle2 className="mt-1 h-10 w-10 shrink-0 text-[#047857]" />
-                  <div>
-                    <span className="inline-block rounded-full bg-[#047857] px-3.5 py-1 text-xs font-extrabold text-white sm:text-sm">
-                      🎉 核销完成 · 已自动记入流水账
-                    </span>
-                    <p className="mt-2 text-2xl font-black text-[#064e3b] sm:text-3xl">
-                      请给顾客减免：{selectedCoupon.discountLabelZh}
-                    </p>
-                    <p className="mt-1 text-sm font-bold text-[#1f2937] sm:text-base">
-                      券码{" "}
-                      <span className="font-mono">
-                        {selectedCoupon.couponCode}
-                      </span>{" "}
-                      已变更为「已使用过」，无法再二次使用，顾客手机页面也已同步更新！
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    disabled={!writable || isRedeeming}
-                    onClick={() =>
-                      void handleAction(selectedCoupon.couponCode, "unredeem")
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#9ca3af] bg-white px-4 py-2.5 text-xs font-bold text-[#374151] hover:bg-[#f3f4f6]"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    手滑点错了？撤销刚刚这次核销（恢复为未使用过）
-                  </button>
-                </div>
-              </div>
-            ) : selectedCoupon.effectiveStatus === "redeemed" ? (
-              /* STATE 2: ALREADY USED (已使用过) */
-              <div className="space-y-3.5">
-                <div className="flex items-start gap-3.5">
-                  <XCircle className="mt-1 h-10 w-10 shrink-0 text-[#dc2626]" />
-                  <div>
-                    <span className="inline-block rounded-full bg-[#dc2626] px-3.5 py-1 text-xs font-extrabold text-white sm:text-sm">
-                      🔴 状态：已使用过！（已自动记录拦截）
-                    </span>
-                    <p className="mt-2 text-2xl font-black text-[#b91c1c] sm:text-3xl">
-                      这张券已经用过了！不可再减免！
-                    </p>
-                    <p className="mt-1.5 text-sm font-extrabold text-[#7f1d1d] sm:text-base">
-                      券码：{selectedCoupon.couponCode} · 上次核销时间：
-                      {formatShortTime(selectedCoupon.redeemedAt)}（已用{" "}
-                      {selectedCoupon.usedCount}/{selectedCoupon.maxUses} 次）
-                    </p>
-                    <p className="mt-1 text-xs font-medium text-[#7f1d1d]/85">
-                      顾客邮箱：{selectedCoupon.email}
-                      {selectedCoupon.redeemedBy
-                        ? ` · 经手店员：${selectedCoupon.redeemedBy}`
-                        : ""}
-                    </p>
-                  </div>
-                </div>
-
-                {selectedCoupon.status === "redeemed" && (
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      disabled={!writable || isRedeeming}
-                      onClick={() =>
-                        void handleAction(selectedCoupon.couponCode, "unredeem")
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#fca5a5] bg-white px-3.5 py-2 text-xs font-bold text-[#7f1d1d] hover:bg-[#fef2f2]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      如果是店员刚刚误点核销，点此恢复为未使用过
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : selectedCoupon.effectiveStatus === "expired" ? (
-              /* STATE 3: EXPIRED (已过期) */
-              <div className="space-y-3">
-                <div className="flex items-start gap-3.5">
-                  <Clock className="mt-1 h-10 w-10 shrink-0 text-[#d97706]" />
-                  <div>
-                    <span className="inline-block rounded-full bg-[#d97706] px-3.5 py-1 text-xs font-extrabold text-white sm:text-sm">
-                      🟠 状态：已过期！（已自动记录拦截）
-                    </span>
-                    <p className="mt-2 text-2xl font-black text-[#92400e] sm:text-3xl">
-                      这张优惠券已过期失效！不可使用！
-                    </p>
-                    <p className="mt-1.5 text-sm font-extrabold text-[#78350f] sm:text-base">
-                      券码：{selectedCoupon.couponCode} · 已于{" "}
-                      {selectedCoupon.expiresAt.slice(0, 10)} 到期作废
-                    </p>
-                    <p className="mt-1 text-xs text-[#78350f]/85">
-                      顾客邮箱：{selectedCoupon.email}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              /* STATE 4: VOID (已作废) */
-              <div className="space-y-3">
-                <div className="flex items-start gap-3.5">
-                  <Ban className="mt-1 h-10 w-10 shrink-0 text-[#dc2626]" />
-                  <div>
-                    <span className="inline-block rounded-full bg-[#dc2626] px-3.5 py-1 text-xs font-extrabold text-white sm:text-sm">
-                      ⛔ 状态：已作废！（已自动记录拦截）
-                    </span>
-                    <p className="mt-2 text-2xl font-black text-[#b91c1c] sm:text-3xl">
-                      这张优惠券已被作废！切勿减免！
-                    </p>
-                    <p className="mt-1 text-sm font-bold text-[#7f1d1d]">
-                      券码：{selectedCoupon.couponCode}（{selectedCoupon.email}）
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── 顾客 15 格集点换美食盖章台（扫描券码、集点卡码或输入邮箱均可立即盖章） ── */}
-        {selectedStampCard && (
-          <div className="mt-4 rounded-2xl border-2 border-[#d8c4a0] bg-[#fbf6ec] p-5 shadow-md sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#b8251c] px-3 py-1 text-xs font-extrabold text-white">
-                  <Stamp className="h-3.5 w-3.5" />
-                  集点换美食卡 · 第 {selectedStampCard.cycleNumber} 轮（
-                  {selectedStampCard.cycleStamps} / 15 格）
-                </span>
-                <p className="mt-2 text-lg font-extrabold text-[#1c1816] sm:text-xl">
-                  顾客：{selectedStampCard.customerName || "未填称呼"}（
-                  {selectedStampCard.email}）
-                </p>
-                <p className="mt-0.5 font-mono text-xs font-bold text-[#6e6258]">
-                  集点卡号：{selectedStampCard.cardCode} · 历史总计{" "}
-                  {selectedStampCard.totalStamps} 个印章
-                </p>
-              </div>
-            </div>
-
-            {/* Compact 3×5 visual grid for Mom at the counter */}
-            <div className="mt-4 grid grid-cols-5 overflow-hidden rounded-xl border-2 border-[#1c1816] bg-white">
-              {Array.from({ length: 15 }, (_, idx) => {
-                const slot = idx + 1;
-                const stamped = slot <= selectedStampCard.cycleStamps;
-                const milestone = stampConfig.milestones.find(
-                  (m) => m.slot === slot
-                );
-                return (
-                  <div
-                    key={slot}
-                    className={`flex min-h-[46px] flex-col items-center justify-center border-r border-b border-[#1c1816]/75 p-1 text-center [&:nth-child(5n)]:border-r-0 [&:nth-child(n+11)]:border-b-0 ${
-                      stamped
-                        ? "bg-[#fee2e2]"
-                        : milestone
-                          ? "bg-[#fffbeb]"
-                          : "bg-white"
-                    }`}
-                  >
-                    <span
-                      className={`text-xs font-black ${
-                        stamped ? "text-[#b91c1c]" : "text-[#374151]"
-                      }`}
-                    >
-                      {stamped ? "🟥 " : ""}
-                      {milestone ? milestone.shortBadgeZh : slot}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {stampRewardNotice && (
-              <div
-                role="status"
-                className="mt-3 rounded-xl border-2 border-[#15803d] bg-[#f0fdf4] px-4 py-3 text-sm font-extrabold text-[#14532d]"
-              >
-                {stampRewardNotice.message}
-              </div>
-            )}
-
-            <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
-              <button
-                type="button"
-                disabled={!writable || isStamping}
-                onClick={() =>
-                  void handleStamp(selectedStampCard.cardCode, "stamp_add")
-                }
-                className="flex min-h-[60px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#b8251c] px-5 py-3.5 text-base font-black text-white shadow-md transition-all hover:bg-[#991b14] active:scale-[0.99] disabled:opacity-50 sm:text-lg"
-              >
-                {isStamping ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <Stamp className="h-5 w-5" />
-                )}
-                🟥 满 £{stampConfig.minSpendPounds}，给顾客盖 1 个章（+1）
-              </button>
-
-              {showStampForceConfirm && (
-                <button
-                  type="button"
-                  disabled={!writable || isStamping}
-                  onClick={() =>
-                    void handleStamp(
-                      selectedStampCard.cardCode,
-                      "stamp_add",
-                      true
-                    )
-                  }
-                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border-2 border-[#b8251c] bg-white px-4 py-3 text-xs font-extrabold text-[#b8251c] hover:bg-[#fff5f5]"
-                >
-                  确认同单再补盖 1 章
-                </button>
-              )}
-
-              {selectedStampCard.cycleStamps > 0 && (
-                <button
-                  type="button"
-                  disabled={!writable || isStamping}
-                  onClick={() =>
-                    void handleStamp(selectedStampCard.cardCode, "stamp_undo")
-                  }
-                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#d4d4d4] bg-white px-4 py-3 text-xs font-bold text-[#4b5563] hover:bg-[#f3f4f6] disabled:opacity-45"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  撤销 1 章 (-1)
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
+      {/* Global Toast / Feedback Alert */}
       {feedback && !justRedeemedCode && (
         <div
           role="status"
-          className={`rounded-xl border px-4 py-3 text-xs font-bold sm:text-sm ${
+          className={`rounded-2xl border-2 px-4 py-3.5 text-sm font-bold ${
             feedback.type === "success"
-              ? "border-[#95d5b2] bg-[#edfbf1] text-[#135e18]"
-              : "border-[#f3b6b0] bg-[#fff2f0] text-[#8e1f0b]"
+              ? "border-[#15803d] bg-[#f0fdf4] text-[#14532d]"
+              : "border-[#dc2626] bg-[#fef2f2] text-[#991b1b]"
           }`}
         >
           {feedback.text}
         </div>
       )}
 
-      {/* ── Clear 4-State Counter KPI Cards ── */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <button
-          type="button"
-          onClick={() => setListTab("active")}
-          className={`rounded-xl border p-4 text-left transition-all ${
-            listTab === "active"
-              ? "border-[#15803d] bg-[#f0fdf4] ring-1 ring-[#15803d]"
-              : "border-[#e3e3e3] bg-white hover:border-[#15803d]/50"
-          }`}
-        >
-          <p className="text-xs font-bold text-[#15803d]">🟢 未使用过（有效）</p>
-          <p className="mt-1 text-2xl font-extrabold tabular-nums text-[#14532d]">
-            {stats.active}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setListTab("redeemed")}
-          className={`rounded-xl border p-4 text-left transition-all ${
-            listTab === "redeemed"
-              ? "border-[#1a1a1a] bg-[#f9fafb] ring-1 ring-[#1a1a1a]"
-              : "border-[#e3e3e3] bg-white hover:border-[#9ca3af]"
-          }`}
-        >
-          <p className="text-xs font-bold text-[#4b5563]">⚪ 已使用过（已核销）</p>
-          <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-extrabold tabular-nums text-[#1a1a1a]">
-              {stats.redeemed}
-            </span>
-            <span className="rounded-full bg-[#e5e7eb] px-2 py-0.5 text-[11px] font-bold text-[#374151]">
-              今日 {stats.todayRedeemed ?? 0}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setListTab("expired")}
-          className={`rounded-xl border p-4 text-left transition-all ${
-            listTab === "expired"
-              ? "border-[#d97706] bg-[#fffbeb] ring-1 ring-[#d97706]"
-              : "border-[#e3e3e3] bg-white hover:border-[#d97706]/50"
-          }`}
-        >
-          <p className="text-xs font-bold text-[#8a5000]">🟠 已过期 / 已作废</p>
-          <p className="mt-1 text-2xl font-extrabold tabular-nums text-[#8a5000]">
-            {stats.expired + stats.voided}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setListTab("logs")}
-          className={`rounded-xl border p-4 text-left transition-all ${
-            listTab === "logs"
-              ? "border-[#b8251c] bg-[#fff5f5] ring-1 ring-[#b8251c]"
-              : "border-[#e3e3e3] bg-white hover:border-[#b8251c]/50"
-          }`}
-        >
-          <p className="text-xs font-bold text-[#b8251c]">📋 自动流水记录</p>
-          <p className="mt-1 text-2xl font-extrabold tabular-nums text-[#1a1a1a]">
-            {logs.length}
-          </p>
-        </button>
-      </div>
-
-      {/* ── Tabbed Coupons & Real-Time Automatic Audit Log Panel ── */}
-      <div className="rounded-2xl border border-[#e3e3e3] bg-white p-4 shadow-2xs sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efefef] pb-3.5">
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: "active", label: `🟢 未使用过 (${stats.active})` },
-                { id: "redeemed", label: `⚪ 已使用过 (${stats.redeemed})` },
-                {
-                  id: "expired",
-                  label: `🟠 已过期/作废 (${stats.expired + stats.voided})`,
-                },
-                { id: "all", label: `全部券 (${coupons.length})` },
-                { id: "logs", label: `📋 自动流水 (${logs.length})` },
-                { id: "stamps", label: `🟥 顾客集点卡 (${stampCards.length})` },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setListTab(t.id)}
-                className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition-colors ${
-                  listTab === t.id
-                    ? "bg-[#1a1a1a] text-white"
-                    : "bg-[#f3f4f6] text-[#4b5563] hover:bg-[#e5e7eb]"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {optInCount > 0 && (
-              <button
-                type="button"
-                onClick={handleExportOptInCsv}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#c9cccf] bg-[#fafafa] px-2.5 py-1.5 text-[11px] font-semibold text-[#303030] hover:bg-[#efefef]"
-              >
-                <Download className="h-3 w-3" />
-                导出订阅邮箱 ({optInCount})
-              </button>
-            )}
-            {listTab !== "logs" && listTab !== "stamps" && (
-              <input
-                type="search"
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="搜券码 / 邮箱 / 称呼..."
-                className="w-full max-w-[210px] rounded-lg border border-[#c9cccf] px-3 py-1.5 text-xs text-[#1a1a1a]"
-              />
-            )}
-          </div>
-        </div>
-
-        {listTab === "stamps" ? (
-          /* Customer Loyalty Stamp Cards & Recent Stamp Logs */
-          <div className="mt-4 space-y-5">
-            {stampCards.length === 0 ? (
-              <p className="py-6 text-center text-xs text-[#616161]">
-                暂无顾客集点卡记录。顾客领券、登录卡包或输入邮箱盖章后会自动生成。
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[#e3e3e3] text-[#616161]">
-                      <th className="py-2 pr-3 font-semibold">集点卡号</th>
-                      <th className="py-2 pr-3 font-semibold">顾客邮箱 / 称呼</th>
-                      <th className="py-2 pr-3 font-semibold">本轮进度</th>
-                      <th className="py-2 pr-3 font-semibold">累计印章</th>
-                      <th className="py-2 text-right font-semibold">快捷盖章</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#efefef]">
-                    {stampCards.map((sc) => (
-                      <tr key={sc.cardCode}>
-                        <td className="py-3 pr-3 font-mono font-bold text-[#b8251c]">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleLookup(undefined, sc.cardCode)
-                            }
-                            className="underline decoration-[#fca5a5] underline-offset-2"
-                          >
-                            {sc.cardCode}
-                          </button>
-                        </td>
-                        <td className="py-3 pr-3 text-[#303030]">
-                          <div className="font-medium">{sc.email}</div>
-                          {sc.customerName && (
-                            <div className="text-[11px] text-[#616161]">
-                              {sc.customerName}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 pr-3 font-bold text-[#1a1a1a]">
-                          第 {sc.cycleNumber} 轮 · {sc.cycleStamps} / 15 格
-                        </td>
-                        <td className="py-3 pr-3 tabular-nums text-[#616161]">
-                          {sc.totalStamps} 枚
-                        </td>
-                        <td className="py-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            disabled={isStamping}
-                            onClick={() =>
-                              void handleStamp(sc.cardCode, "stamp_add")
-                            }
-                            className="rounded-lg bg-[#b8251c] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#991b14] disabled:opacity-50"
-                          >
-                            🟥 盖 1 章
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+      {/* ═════════════════════ MODE 1: MOM'S COUNTER SCREEN ═════════════════════ */}
+      {workspaceMode === "counter" && (
+        <div className="space-y-5">
+          {/* 3-Step Visual Cheat Sheet */}
+          <div className="rounded-2xl border border-[#e6d2ae] bg-[#fbf6ec] px-4 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-[#78350f] sm:text-sm">
+                <BookOpen className="h-4 w-4 shrink-0 text-[#b8251c]" />
+                <span>柜台 3 步操作口诀（看一眼就会）</span>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => setShowGuide((v) => !v)}
+                className="text-xs font-bold text-[#b8251c] underline underline-offset-2"
+              >
+                {showGuide ? "收起提示" : "看操作步骤"}
+              </button>
+            </div>
 
-            {stampLogs.length > 0 && (
-              <div className="border-t border-[#efefef] pt-4">
-                <h3 className="mb-2 text-xs font-bold text-[#616161]">
-                  最近自动盖章流水（{stampLogs.length}）
-                </h3>
-                <div className="divide-y divide-[#efefef] text-xs">
-                  {stampLogs.slice(0, 20).map((sl) => (
-                    <div
-                      key={sl.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2"
-                    >
-                      <div>
-                        <span className="mr-2 font-mono font-bold text-[#b8251c]">
-                          {sl.cardCode}
-                        </span>
-                        <span className="text-[#1a1a1a]">{sl.note}</span>
-                      </div>
-                      <span className="font-mono text-[11px] text-[#616161]">
-                        {formatShortTime(sl.createdAt)} · {sl.actor}
-                      </span>
-                    </div>
-                  ))}
+            {showGuide && (
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
+                <div className="rounded-xl bg-white p-3 text-xs leading-relaxed shadow-2xs">
+                  <span className="inline-block rounded-md bg-[#fee2e2] px-2 py-0.5 font-black text-[#b8251c]">
+                    第 1 步 · 扫一扫
+                  </span>
+                  <p className="mt-1 font-semibold text-[#1a1a1a]">
+                    点下方大红按钮扫顾客二维码（不会扫就输 6 位券码或对方邮箱/用户名）。
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white p-3 text-xs leading-relaxed shadow-2xs">
+                  <span className="inline-block rounded-md bg-[#d1f7c4] px-2 py-0.5 font-black text-[#135e18]">
+                    第 2 步 · 看颜色
+                  </span>
+                  <p className="mt-1 font-semibold text-[#1a1a1a]">
+                    🟢 <strong>绿牌</strong> 才给减钱并点大绿钮确认！🔴{" "}
+                    <strong>红牌 / 🟠 橙牌</strong> 说明用过或过期，不要减！
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white p-3 text-xs leading-relaxed shadow-2xs">
+                  <span className="inline-block rounded-md bg-[#fef3c7] px-2 py-0.5 font-black text-[#92400e]">
+                    第 3 步 · 盖 1 章
+                  </span>
+                  <p className="mt-1 font-semibold text-[#1a1a1a]">
+                    顾客消费满 £{stampConfig.minSpendPounds}，顺手点大红钮{" "}
+                    <strong>「盖 1 个章」</strong>，完成后点「换下一位顾客」。
+                  </p>
                 </div>
               </div>
             )}
           </div>
-        ) : listTab === "logs" ? (
-          /* Automatic Audit Log Table */
-          <div className="mt-4">
-            <div className="mb-3 flex items-center gap-2 text-xs text-[#616161]">
-              <ClipboardList className="h-4 w-4 text-[#b8251c]" />
-              <span>
-                以下流水由系统全自动实时记录（包含顾客领券、店员每次扫码查验、核销成功、重复使用拦截等）：
-              </span>
+
+          {/* Primary Scanner + Manual Lookup Card */}
+          <div className="rounded-2xl border-2 border-[#e3e3e3] bg-white p-4 shadow-xs sm:p-6">
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setScannerOpen((prev) => !prev)}
+                className={`flex min-h-[66px] flex-1 items-center justify-center gap-3 rounded-2xl px-6 py-4 text-lg font-black text-white shadow-md transition-all active:scale-[0.99] sm:text-xl ${
+                  scannerOpen
+                    ? "bg-[#374151] hover:bg-[#1f2937]"
+                    : "bg-[#b8251c] hover:bg-[#991b14]"
+                }`}
+              >
+                {scannerOpen ? (
+                  <>
+                    <X className="h-7 w-7" />
+                    点这里关掉相机
+                  </>
+                ) : (
+                  <>
+                    <Camera className="h-7 w-7" />
+                    点这里打开相机 · 扫顾客二维码
+                  </>
+                )}
+              </button>
+
+              {hasResultOnCounter && (
+                <button
+                  type="button"
+                  onClick={handleClearCounter}
+                  className="inline-flex min-h-[66px] items-center justify-center gap-2 rounded-2xl border-2 border-[#1a1a1a] bg-[#fafafa] px-5 py-3 text-sm font-black text-[#1a1a1a] hover:bg-[#efefef] sm:text-base"
+                >
+                  <Eraser className="h-5 w-5" />
+                  清空 · 换下一位顾客
+                </button>
+              )}
             </div>
-            {logs.length === 0 ? (
-              <p className="py-6 text-center text-xs text-[#616161]">
-                暂无自动流水记录。当有顾客领券或门店扫码时会自动生成。
+
+            {scannerOpen && (
+              <div className="mt-4 overflow-hidden rounded-2xl border border-[#dcdcdc] bg-[#1a1a1a] p-4 text-white">
+                {scannerError ? (
+                  <p className="p-2 text-sm font-bold leading-relaxed text-[#ffd6a4]">
+                    {scannerError}
+                  </p>
+                ) : (
+                  <div className="space-y-2.5 text-center">
+                    <div className="relative mx-auto max-w-sm overflow-hidden rounded-xl border-2 border-[#f0c26e] bg-black">
+                      <video
+                        ref={videoRef}
+                        playsInline
+                        muted
+                        className="max-h-72 w-full object-cover"
+                      />
+                    </div>
+                    <p className="text-sm font-bold text-[#fef3c7]">
+                      请将顾客手机上的二维码对准画面方框，滴一声会自动跳出结果！
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => void handleLookup(e)}
+              className="mt-4 flex flex-col gap-2.5 sm:flex-row"
+            >
+              <div className="relative flex-1">
+                <QrCode
+                  className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-[#737373]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value)}
+                  placeholder="不会扫码？在这里输 6 位券码（如 7K3M2A）、卡号、邮箱或用户名"
+                  className="min-h-[54px] w-full rounded-xl border-2 border-[#c9cccf] bg-[#fafafa] py-3 pr-4 pl-12 text-sm font-bold text-[#1a1a1a] outline-none focus:border-[#1a1a1a] focus:bg-white sm:text-base"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={!writable || isLookingUp}
+                className="inline-flex min-h-[54px] items-center justify-center gap-2 rounded-xl bg-[#1a1a1a] px-7 py-3 text-base font-black text-white hover:bg-[#303030] disabled:opacity-50"
+              >
+                {isLookingUp ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Search className="h-5 w-5" />
+                )}
+                查一下
+              </button>
+            </form>
+          </div>
+
+          {/* ── Result Area (Traffic Light + Stamp Card) ── */}
+          <div ref={statusCardRef} className="space-y-4">
+            {/* Customer identity header when found */}
+            {(selectedCoupon || selectedStampCard) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e3e3e3] bg-white px-5 py-3.5 shadow-2xs">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#fbf6ec] text-[#b8251c]">
+                    <User className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="text-base font-black text-[#1a1a1a]">
+                      当前顾客：
+                      {selectedCoupon?.customerName ||
+                        selectedStampCard?.customerName ||
+                        "未填称呼"}
+                    </p>
+                    <p className="text-xs font-medium text-[#616161]">
+                      {selectedCoupon?.email || selectedStampCard?.email}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleClearCounter}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4d4d4] bg-[#fafafa] px-3.5 py-2 text-xs font-extrabold text-[#1a1a1a] hover:bg-[#efefef]"
+                >
+                  <Eraser className="h-3.5 w-3.5" />
+                  清空换下一位
+                </button>
+              </div>
+            )}
+
+            {/* 4-State Traffic-Light Voucher Result */}
+            {notFoundCode && (
+              <div
+                role="alert"
+                className="rounded-3xl border-4 border-[#dc2626] bg-[#fef2f2] p-6 text-[#7f1d1d] shadow-lg sm:p-8"
+              >
+                <div className="flex items-start gap-4">
+                  <XCircle className="mt-1 h-12 w-12 shrink-0 text-[#dc2626]" />
+                  <div className="space-y-2">
+                    <span className="inline-block rounded-full bg-[#dc2626] px-3.5 py-1 text-xs font-black text-white">
+                      ⛔ 查无此人 / 查无此券
+                    </span>
+                    <p className="text-2xl font-black text-[#b91c1c] sm:text-3xl">
+                      千万不要减钱！系统里找不到（{notFoundCode}）
+                    </p>
+                    <p className="text-sm font-bold text-[#7f1d1d] sm:text-base">
+                      请让顾客重新打开官网「我的优惠券」页面刷新二维码，再扫一次试试。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {selectedCoupon && (
+              <div
+                className={`rounded-3xl border-4 p-6 shadow-lg sm:p-7 ${
+                  selectedCoupon.effectiveStatus === "active"
+                    ? "border-[#15803d] bg-[#f0fdf4]"
+                    : justRedeemedCode === selectedCoupon.couponCode
+                      ? "border-[#047857] bg-[#ecfdf5]"
+                      : selectedCoupon.effectiveStatus === "expired"
+                        ? "border-[#d97706] bg-[#fffbeb]"
+                        : "border-[#dc2626] bg-[#fef2f2]"
+                }`}
+              >
+                {selectedCoupon.effectiveStatus === "active" ? (
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <span className="inline-block rounded-full bg-[#15803d] px-4 py-1 text-sm font-black text-white">
+                        🟢 绿灯通行 · 这张券可以用！
+                      </span>
+                      <p className="text-3xl font-black text-[#14532d] sm:text-4xl">
+                        可以减免：{selectedCoupon.discountLabelZh}
+                      </p>
+                      <p className="font-mono text-base font-extrabold text-[#1a1a1a]">
+                        券码：{selectedCoupon.couponCode}
+                        <span className="ml-2 rounded-md bg-white px-2.5 py-0.5 font-sans text-xs font-bold text-[#15803d]">
+                          还有 {getRemainingDays(selectedCoupon.expiresAt)} 天有效
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 rounded-2xl border-2 border-[#f59e0b]/60 bg-[#fffbeb] px-4 py-3 text-sm font-extrabold text-[#92400e]">
+                      <AlertTriangle className="h-5 w-5 shrink-0 text-[#d97706]" />
+                      <span>
+                        重要提醒：仅限本店柜台点餐且单笔满 £10 可用（外卖 App 不能用）
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!writable || isRedeeming}
+                      onClick={() =>
+                        void handleAction(selectedCoupon.couponCode, "redeem")
+                      }
+                      className="flex min-h-[70px] w-full items-center justify-center gap-3 rounded-2xl bg-[#15803d] px-6 py-4 text-xl font-black text-white shadow-md transition-all hover:bg-[#166534] active:scale-[0.99] disabled:opacity-50 sm:text-2xl"
+                    >
+                      {isRedeeming ? (
+                        <Loader2 className="h-7 w-7 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-7 w-7" />
+                      )}
+                      点这里确认用掉这张券（已给顾客减钱）
+                    </button>
+
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        disabled={!writable || isRedeeming}
+                        onClick={() =>
+                          void handleAction(selectedCoupon.couponCode, "void")
+                        }
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#8e1f0b]/80 underline underline-offset-2 hover:text-[#8e1f0b]"
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                        特殊情况作废此券
+                      </button>
+                    </div>
+                  </div>
+                ) : justRedeemedCode === selectedCoupon.couponCode ? (
+                  <div className="space-y-4">
+                    <span className="inline-block rounded-full bg-[#047857] px-4 py-1 text-sm font-black text-white">
+                      🎉 核销已完成 · 本券已作废锁死
+                    </span>
+                    <p className="text-3xl font-black text-[#064e3b] sm:text-4xl">
+                      已减免：{selectedCoupon.discountLabelZh}
+                    </p>
+                    <p className="text-sm font-bold text-[#1f2937] sm:text-base">
+                      这张券已经变成「已使用过」，对方手机也会立刻变灰，不能再用第二次了。
+                    </p>
+
+                    <button
+                      type="button"
+                      disabled={!writable || isRedeeming}
+                      onClick={() =>
+                        void handleAction(selectedCoupon.couponCode, "unredeem")
+                      }
+                      className="inline-flex items-center gap-2 rounded-xl border border-[#9ca3af] bg-white px-4 py-2.5 text-xs font-extrabold text-[#374151] hover:bg-[#f3f4f6]"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      刚才手滑点错了？点此退回为「未使用」
+                    </button>
+                  </div>
+                ) : selectedCoupon.effectiveStatus === "redeemed" ? (
+                  <div className="space-y-4">
+                    <div className="flex items-start gap-4">
+                      <XCircle className="mt-1 h-12 w-12 shrink-0 text-[#dc2626]" />
+                      <div className="space-y-1.5">
+                        <span className="inline-block rounded-full bg-[#dc2626] px-3.5 py-1 text-sm font-black text-white">
+                          🔴 红灯拦截 · 这张券已经用过了！
+                        </span>
+                        <p className="text-2xl font-black text-[#b91c1c] sm:text-3xl">
+                          不能减钱！上次已于{" "}
+                          {formatShortTime(selectedCoupon.redeemedAt)} 用掉
+                        </p>
+                        <p className="text-sm font-bold text-[#7f1d1d]">
+                          券码 {selectedCoupon.couponCode}（已自动记录本次拦截，防止老图重复使用）
+                        </p>
+                      </div>
+                    </div>
+
+                    {selectedCoupon.status === "redeemed" && (
+                      <button
+                        type="button"
+                        disabled={!writable || isRedeeming}
+                        onClick={() =>
+                          void handleAction(
+                            selectedCoupon.couponCode,
+                            "unredeem"
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#fca5a5] bg-white px-4 py-2 text-xs font-bold text-[#7f1d1d] hover:bg-[#fef2f2]"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        如果真是您刚才误点了核销，点此恢复成可用
+                      </button>
+                    )}
+                  </div>
+                ) : selectedCoupon.effectiveStatus === "expired" ? (
+                  <div className="flex items-start gap-4">
+                    <Clock className="mt-1 h-12 w-12 shrink-0 text-[#d97706]" />
+                    <div className="space-y-1.5">
+                      <span className="inline-block rounded-full bg-[#d97706] px-3.5 py-1 text-sm font-black text-white">
+                        🟠 黄灯拦截 · 这张券已过期
+                      </span>
+                      <p className="text-2xl font-black text-[#92400e] sm:text-3xl">
+                        不能减钱！已在{" "}
+                        {selectedCoupon.expiresAt.slice(0, 10)} 过期
+                      </p>
+                      <p className="text-sm font-bold text-[#78350f]">
+                        券码：{selectedCoupon.couponCode}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-4">
+                    <Ban className="mt-1 h-12 w-12 shrink-0 text-[#dc2626]" />
+                    <div className="space-y-1.5">
+                      <span className="inline-block rounded-full bg-[#dc2626] px-3.5 py-1 text-sm font-black text-white">
+                        ⛔ 已被管理员作废
+                      </span>
+                      <p className="text-2xl font-black text-[#b91c1c] sm:text-3xl">
+                        这张券已作废，不能减钱！
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* If customer also has other active coupons (e.g., scanned their stamp card!) */}
+            {activeCustomerVouchers.length > 0 && (
+              <div className="rounded-2xl border-2 border-[#86efac] bg-[#f0fdf4] p-4">
+                <p className="text-xs font-black text-[#14532d] sm:text-sm">
+                  🎟️ 这位顾客账户里还有 {activeCustomerVouchers.length}{" "}
+                  张「未使用」的券（点一下可直接查看并核销）：
+                </p>
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  {activeCustomerVouchers.map((vc) => (
+                    <button
+                      key={vc.couponCode}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCoupon(vc);
+                        setJustRedeemedCode(null);
+                      }}
+                      className="flex items-center justify-between rounded-xl border border-[#15803d]/35 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-[#15803d]"
+                    >
+                      <div>
+                        <p className="text-xs font-black text-[#14532d]">
+                          {vc.discountLabelZh}
+                        </p>
+                        <p className="font-mono text-[11px] text-[#4b5563]">
+                          {vc.couponCode}
+                        </p>
+                      </div>
+                      <span className="rounded-lg bg-[#15803d] px-2.5 py-1 text-[11px] font-black text-white">
+                        打开核销
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 15-Slot Stamp Card Counter Panel */}
+            {selectedStampCard && (
+              <div className="rounded-3xl border-2 border-[#d8c4a0] bg-[#fbf6ec] p-5 shadow-md sm:p-7">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#b8251c] px-3.5 py-1 text-xs font-black text-white sm:text-sm">
+                      <Stamp className="h-4 w-4" />
+                      集点换美食卡（当前第 {selectedStampCard.cycleStamps} / 15
+                      格）
+                    </span>
+                    <p className="mt-1.5 font-mono text-xs font-bold text-[#6e6258]">
+                      卡号：{selectedStampCard.cardCode} · 第{" "}
+                      {selectedStampCard.cycleNumber} 轮 · 历史一共集过{" "}
+                      {selectedStampCard.totalStamps} 个章
+                    </p>
+                  </div>
+                </div>
+
+                {nextMilestoneHint && (
+                  <p className="mt-3 rounded-xl border border-[#f59e0b]/45 bg-[#fffbeb] px-3.5 py-2 text-xs font-extrabold text-[#92400e] sm:text-sm">
+                    {nextMilestoneHint}
+                  </p>
+                )}
+
+                {/* 3×5 Grid */}
+                <div className="mt-3.5 grid grid-cols-5 overflow-hidden rounded-2xl border-2 border-[#1c1816] bg-white">
+                  {Array.from({ length: 15 }, (_, idx) => {
+                    const slot = idx + 1;
+                    const stamped = slot <= selectedStampCard.cycleStamps;
+                    const milestone = stampConfig.milestones.find(
+                      (m) => m.slot === slot
+                    );
+                    return (
+                      <div
+                        key={slot}
+                        className={`flex min-h-[52px] flex-col items-center justify-center border-r border-b border-[#1c1816]/75 p-1 text-center [&:nth-child(5n)]:border-r-0 [&:nth-child(n+11)]:border-b-0 ${
+                          stamped
+                            ? "bg-[#fee2e2]"
+                            : milestone
+                              ? "bg-[#fffbeb]"
+                              : "bg-white"
+                        }`}
+                      >
+                        <span
+                          className={`text-xs font-black sm:text-sm ${
+                            stamped ? "text-[#b91c1c]" : "text-[#374151]"
+                          }`}
+                        >
+                          {stamped ? "🟥 " : ""}
+                          {milestone ? milestone.shortBadgeZh : slot}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {stampRewardNotice && (
+                  <div
+                    role="status"
+                    className="mt-4 rounded-2xl border-2 border-[#15803d] bg-[#f0fdf4] px-4 py-3.5 text-sm font-black text-[#14532d]"
+                  >
+                    {stampRewardNotice.message}
+                  </div>
+                )}
+
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+                  <button
+                    type="button"
+                    disabled={!writable || isStamping}
+                    onClick={() =>
+                      void handleStamp(selectedStampCard.cardCode, "stamp_add")
+                    }
+                    className="flex min-h-[68px] flex-1 items-center justify-center gap-2.5 rounded-2xl bg-[#b8251c] px-6 py-4 text-lg font-black text-white shadow-md transition-all hover:bg-[#991b14] active:scale-[0.99] disabled:opacity-50 sm:text-xl"
+                  >
+                    {isStamping ? (
+                      <Loader2 className="h-6 w-6 animate-spin" />
+                    ) : (
+                      <Stamp className="h-6 w-6" />
+                    )}
+                    🟥 消费满 £{stampConfig.minSpendPounds}，给顾客盖 1 个章 (+1)
+                  </button>
+
+                  {showStampForceConfirm && (
+                    <button
+                      type="button"
+                      disabled={!writable || isStamping}
+                      onClick={() =>
+                        void handleStamp(
+                          selectedStampCard.cardCode,
+                          "stamp_add",
+                          true
+                        )
+                      }
+                      className="inline-flex min-h-[56px] items-center justify-center gap-1.5 rounded-2xl border-2 border-[#b8251c] bg-white px-4 py-3 text-xs font-black text-[#b8251c] hover:bg-[#fff5f5]"
+                    >
+                      点错了吗？确认再补盖 1 章
+                    </button>
+                  )}
+
+                  {selectedStampCard.cycleStamps > 0 && (
+                    <button
+                      type="button"
+                      disabled={!writable || isStamping}
+                      onClick={() =>
+                        void handleStamp(
+                          selectedStampCard.cardCode,
+                          "stamp_undo"
+                        )
+                      }
+                      className="inline-flex min-h-[56px] items-center justify-center gap-1.5 rounded-2xl border border-[#d4d4d4] bg-white px-4 py-3 text-xs font-bold text-[#4b5563] hover:bg-[#f3f4f6] disabled:opacity-45"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      撤回 1 章 (-1)
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Idle Shortcut List: Active Customers Waiting to Be Redeemed (so Mom doesn't even have to type!) */}
+          {!hasResultOnCounter && recentActiveCoupons.length > 0 && (
+            <div className="rounded-2xl border border-[#e3e3e3] bg-white p-4 shadow-2xs sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-black text-[#1a1a1a] sm:text-base">
+                    👇 顾客没打开二维码？也可以直接点下面名字核销（共{" "}
+                    {recentActiveCoupons.length} 张可用）
+                  </h2>
+                  <p className="text-xs text-[#616161]">
+                    点最右边的「打开」，就能看到绿牌核销和盖章大按钮。
+                  </p>
+                </div>
+                {recentActiveCoupons.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecordsTab("active");
+                      setWorkspaceMode("records");
+                    }}
+                    className="text-xs font-extrabold text-[#b8251c] underline underline-offset-2"
+                  >
+                    查看全部 {recentActiveCoupons.length} 张 →
+                  </button>
+                )}
+              </div>
+
+              <div className="mt-3 divide-y divide-[#efefef]">
+                {recentActiveCoupons.slice(0, 6).map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-extrabold text-[#1a1a1a]">
+                        {item.customerName || "未填称呼"}{" "}
+                        <span className="font-normal text-[#616161]">
+                          ({item.email})
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-xs font-semibold text-[#15803d]">
+                        {item.discountLabelZh} · 券码{" "}
+                        <span className="font-mono font-bold">
+                          {item.couponCode}
+                        </span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleLookup(undefined, item.couponCode)}
+                      className="shrink-0 rounded-xl bg-[#15803d] px-4 py-2.5 text-xs font-black text-white shadow-2xs hover:bg-[#166534]"
+                    >
+                      打开核销 / 盖章
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ═════════════════════ MODE 2: LEDGER & CUSTOMER RECORDS ═════════════════════ */}
+      {workspaceMode === "records" && (
+        <div className="space-y-4">
+          {/* Clean Read-Only Daily Stats Strip */}
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-2xl border border-[#e3e3e3] bg-white p-4">
+              <p className="text-xs font-bold text-[#616161]">今日已核销</p>
+              <p className="mt-1 text-2xl font-black tabular-nums text-[#1a1a1a]">
+                {stats.todayRedeemed ?? 0}{" "}
+                <span className="text-xs font-semibold text-[#616161]">张</span>
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[#86efac] bg-[#f0fdf4] p-4">
+              <p className="text-xs font-bold text-[#15803d]">目前还能用的券</p>
+              <p className="mt-1 text-2xl font-black tabular-nums text-[#14532d]">
+                {stats.active}{" "}
+                <span className="text-xs font-semibold text-[#15803d]">张</span>
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[#e6d2ae] bg-[#fbf6ec] p-4">
+              <p className="text-xs font-bold text-[#b8251c]">集点卡顾客</p>
+              <p className="mt-1 text-2xl font-black tabular-nums text-[#1c1816]">
+                {stampCards.length}{" "}
+                <span className="text-xs font-semibold text-[#6e6258]">位</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#e3e3e3] bg-white p-4 shadow-2xs sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efefef] pb-3.5">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: "active", label: `🟢 可用券 (${stats.active})` },
+                    { id: "stamps", label: `🟥 集点卡 (${stampCards.length})` },
+                    {
+                      id: "used",
+                      label: `⚪ 已用/过期 (${stats.redeemed + stats.expired + stats.voided})`,
+                    },
+                    { id: "logs", label: `📜 操作流水 (${logs.length})` },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setRecordsTab(t.id)}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-black transition-colors ${
+                      recordsTab === t.id
+                        ? "bg-[#1a1a1a] text-white"
+                        : "bg-[#f3f4f6] text-[#4b5563] hover:bg-[#e5e7eb]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {optInCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleExportOptInCsv}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#c9cccf] bg-[#fafafa] px-3 py-1.5 text-xs font-bold text-[#303030] hover:bg-[#efefef]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    导出老客邮箱 ({optInCount})
+                  </button>
+                )}
+                {recordsTab !== "logs" && (
+                  <input
+                    type="search"
+                    value={searchFilter}
+                    onChange={(e) => setSearchFilter(e.target.value)}
+                    placeholder="搜名字 / 邮箱 / 券码..."
+                    className="w-full max-w-[220px] rounded-xl border border-[#c9cccf] px-3 py-1.5 text-xs font-semibold text-[#1a1a1a]"
+                  />
+                )}
+              </div>
+            </div>
+
+            {recordsTab === "stamps" ? (
+              <div className="mt-4 space-y-5">
+                {filteredStampCards.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[#616161]">
+                    暂无集点卡记录。顾客领券或注册账号后会自动生成集点卡。
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#e3e3e3] text-[#616161]">
+                          <th className="py-2 pr-3 font-semibold">顾客</th>
+                          <th className="py-2 pr-3 font-semibold">卡号</th>
+                          <th className="py-2 pr-3 font-semibold">本轮格子</th>
+                          <th className="py-2 pr-3 font-semibold">累计印章</th>
+                          <th className="py-2 text-right font-semibold">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#efefef]">
+                        {filteredStampCards.map((sc) => (
+                          <tr key={sc.cardCode}>
+                            <td className="py-3 pr-3 text-[#303030]">
+                              <div className="font-bold text-[#1a1a1a]">
+                                {sc.customerName || "未填称呼"}
+                              </div>
+                              <div className="text-[11px] text-[#616161]">
+                                {sc.email}
+                              </div>
+                            </td>
+                            <td className="py-3 pr-3 font-mono font-bold text-[#b8251c]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleLookup(undefined, sc.cardCode)
+                                }
+                                className="underline decoration-[#fca5a5] underline-offset-2"
+                              >
+                                {sc.cardCode}
+                              </button>
+                            </td>
+                            <td className="py-3 pr-3 font-extrabold text-[#1a1a1a]">
+                              {sc.cycleStamps} / 15 格
+                            </td>
+                            <td className="py-3 pr-3 tabular-nums text-[#616161]">
+                              共 {sc.totalStamps} 章
+                            </td>
+                            <td className="py-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isStamping}
+                                  onClick={() =>
+                                    void handleStamp(sc.cardCode, "stamp_add")
+                                  }
+                                  className="rounded-lg bg-[#b8251c] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#991b14] disabled:opacity-50"
+                                >
+                                  🟥 盖 1 章
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleLookup(undefined, sc.cardCode)
+                                  }
+                                  className="rounded-lg border border-[#d4d4d4] px-2.5 py-1.5 text-[11px] font-bold text-[#374151] hover:bg-[#f3f4f6]"
+                                >
+                                  详情
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {stampLogs.length > 0 && (
+                  <div className="border-t border-[#efefef] pt-4">
+                    <h3 className="mb-2 text-xs font-bold text-[#616161]">
+                      最近盖章记录（{stampLogs.length}）
+                    </h3>
+                    <div className="divide-y divide-[#efefef] text-xs">
+                      {stampLogs.slice(0, 20).map((sl) => (
+                        <div
+                          key={sl.id}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2"
+                        >
+                          <div>
+                            <span className="mr-2 font-mono font-bold text-[#b8251c]">
+                              {sl.cardCode}
+                            </span>
+                            <span className="text-[#1a1a1a]">{sl.note}</span>
+                          </div>
+                          <span className="font-mono text-[11px] text-[#616161]">
+                            {formatShortTime(sl.createdAt)} · {sl.actor}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : recordsTab === "logs" ? (
+              <div className="mt-4">
+                <p className="mb-3 text-xs text-[#616161]">
+                  系统自动记录每一次顾客领券、扫码查验、核销减免和拦截重复用券：
+                </p>
+                {logs.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[#616161]">
+                    暂无流水记录。
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#e3e3e3] text-[#616161]">
+                          <th className="py-2 pr-3 font-semibold">时间</th>
+                          <th className="py-2 pr-3 font-semibold">结果</th>
+                          <th className="py-2 pr-3 font-semibold">券码</th>
+                          <th className="py-2 pr-3 font-semibold">说明</th>
+                          <th className="py-2 font-semibold">操作人</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#efefef]">
+                        {logs.map((log) => {
+                          const badge = LOG_EVENT_BADGE[log.eventType] ?? {
+                            label: log.eventType,
+                            className: "bg-[#f3f4f6] text-[#374151]",
+                          };
+                          return (
+                            <tr key={log.id}>
+                              <td className="py-2.5 pr-3 font-mono whitespace-nowrap text-[#616161]">
+                                {formatShortTime(log.createdAt)}
+                              </td>
+                              <td className="py-2.5 pr-3 whitespace-nowrap">
+                                <span
+                                  className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${badge.className}`}
+                                >
+                                  {badge.label}
+                                </span>
+                              </td>
+                              <td className="py-2.5 pr-3 font-mono font-bold text-[#1a1a1a]">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleLookup(undefined, log.couponCode)
+                                  }
+                                  className="underline decoration-[#c9cccf] underline-offset-2 hover:text-[#b8251c]"
+                                >
+                                  {log.couponCode}
+                                </button>
+                              </td>
+                              <td className="py-2.5 pr-3 text-[#1a1a1a]">
+                                <div>{log.detail}</div>
+                                {log.customerEmail && (
+                                  <div className="text-[11px] text-[#616161]">
+                                    {log.customerEmail}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 whitespace-nowrap text-[#616161]">
+                                {log.actor}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ) : filteredRecordsCoupons.length === 0 ? (
+              <p className="py-8 text-center text-xs text-[#616161]">
+                这个分类下暂时没有优惠券。
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="mt-4 overflow-x-auto">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#e3e3e3] text-[#616161]">
-                      <th className="py-2 pr-3 font-semibold">时间 (UTC)</th>
-                      <th className="py-2 pr-3 font-semibold">事件类型</th>
-                      <th className="py-2 pr-3 font-semibold">优惠券码</th>
-                      <th className="py-2 pr-3 font-semibold">自动记录详情</th>
-                      <th className="py-2 font-semibold">操作人</th>
+                      <th className="py-2 pr-3 font-semibold">顾客</th>
+                      <th className="py-2 pr-3 font-semibold">券码 & 状态</th>
+                      <th className="py-2 pr-3 font-semibold">优惠金额</th>
+                      <th className="py-2 pr-3 font-semibold">时间</th>
+                      <th className="py-2 text-right font-semibold">操作</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#efefef]">
-                    {logs.map((log) => {
-                      const badge = LOG_EVENT_BADGE[log.eventType] ?? {
-                        label: log.eventType,
-                        className: "bg-[#f3f4f6] text-[#374151]",
-                      };
+                    {filteredRecordsCoupons.map((item) => {
+                      const badge = STATUS_BADGE[item.effectiveStatus];
                       return (
-                        <tr key={log.id}>
-                          <td className="py-2.5 pr-3 font-mono whitespace-nowrap text-[#616161]">
-                            {formatShortTime(log.createdAt)}
+                        <tr key={item.id}>
+                          <td className="py-3 pr-3 text-[#303030]">
+                            <div className="font-bold text-[#1a1a1a]">
+                              {item.customerName || "未填称呼"}
+                            </div>
+                            <div className="text-[11px] text-[#616161]">
+                              {item.email}
+                            </div>
                           </td>
-                          <td className="py-2.5 pr-3 whitespace-nowrap">
+                          <td className="py-3 pr-3 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleLookup(undefined, item.couponCode)
+                              }
+                              className="block font-mono text-sm font-black text-[#1a1a1a] underline decoration-[#c9cccf] underline-offset-2 hover:text-[#b8251c]"
+                            >
+                              {item.couponCode}
+                            </button>
                             <span
-                              className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${badge.className}`}
+                              className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold ${badge.className}`}
                             >
                               {badge.label}
                             </span>
                           </td>
-                          <td className="py-2.5 pr-3 font-mono font-bold text-[#1a1a1a]">
+                          <td className="py-3 pr-3 font-bold text-[#1a1a1a]">
+                            {item.discountLabelZh}
+                          </td>
+                          <td className="py-3 pr-3 tabular-nums text-[#616161]">
+                            {item.effectiveStatus === "redeemed" ? (
+                              <span>用券 {formatShortTime(item.redeemedAt)}</span>
+                            ) : (
+                              <span>截止 {item.expiresAt.slice(0, 10)}</span>
+                            )}
+                          </td>
+                          <td className="py-3 text-right whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() =>
-                                void handleLookup(undefined, log.couponCode)
+                                void handleLookup(undefined, item.couponCode)
                               }
-                              className="underline decoration-[#c9cccf] underline-offset-2 hover:text-[#b8251c]"
+                              className={`rounded-xl px-3.5 py-2 text-xs font-extrabold ${
+                                item.effectiveStatus === "active"
+                                  ? "bg-[#15803d] text-white hover:bg-[#166534]"
+                                  : "border border-[#d4d4d4] text-[#4b5563] hover:bg-[#f5f5f5]"
+                              }`}
                             >
-                              {log.couponCode}
+                              {item.effectiveStatus === "active"
+                                ? "去核销"
+                                : "查看"}
                             </button>
-                          </td>
-                          <td className="py-2.5 pr-3 text-[#1a1a1a]">
-                            <div>{log.detail}</div>
-                            {log.customerEmail && (
-                              <div className="text-[11px] text-[#616161]">
-                                {log.customerEmail}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2.5 whitespace-nowrap text-[#616161]">
-                            {log.actor}
                           </td>
                         </tr>
                       );
@@ -1533,136 +1878,55 @@ export function AdminCouponsClient({
               </div>
             )}
           </div>
-        ) : tabFilteredCoupons.length === 0 ? (
-          <p className="py-8 text-center text-xs text-[#616161]">
-            当前分类下暂无优惠券记录。
-          </p>
-        ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#e3e3e3] text-[#616161]">
-                  <th className="py-2 pr-3 font-semibold">核销码</th>
-                  <th className="py-2 pr-3 font-semibold">当前状态</th>
-                  <th className="py-2 pr-3 font-semibold">优惠内容</th>
-                  <th className="py-2 pr-3 font-semibold">顾客邮箱 / 称呼</th>
-                  <th className="py-2 pr-3 font-semibold">有效期 / 核销时间</th>
-                  <th className="py-2 text-right font-semibold">一键操作</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#efefef]">
-                {tabFilteredCoupons.map((item) => {
-                  const badge = STATUS_BADGE[item.effectiveStatus];
-                  return (
-                    <tr key={item.id}>
-                      <td className="py-3 pr-3 font-mono text-sm font-extrabold text-[#1a1a1a]">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleLookup(undefined, item.couponCode)
-                          }
-                          className="underline decoration-[#c9cccf] underline-offset-2 hover:text-[#b8251c]"
-                        >
-                          {item.couponCode}
-                        </button>
-                      </td>
-                      <td className="py-3 pr-3 whitespace-nowrap">
-                        <span
-                          className={`inline-block rounded-full px-2.5 py-1 text-[11px] font-extrabold ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-3 font-semibold text-[#1a1a1a]">
-                        <div>{item.discountLabelZh}</div>
-                        <div className="text-[11px] font-normal text-[#616161]">
-                          {item.source === "voucher" ? "🎁 专属派券" : "新客首单券"}
-                        </div>
-                      </td>
-                      <td className="py-3 pr-3 text-[#303030]">
-                        <div className="font-medium">{item.email}</div>
-                        {item.customerName && (
-                          <div className="text-[11px] text-[#616161]">
-                            {item.customerName}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 pr-3 tabular-nums text-[#616161]">
-                        {item.effectiveStatus === "redeemed" ? (
-                          <span className="font-semibold text-[#374151]">
-                            用券于 {formatShortTime(item.redeemedAt)}
-                          </span>
-                        ) : (
-                          <span>至 {item.expiresAt.slice(0, 10)}</span>
-                        )}
-                      </td>
-                      <td className="py-3 text-right whitespace-nowrap">
-                        {item.effectiveStatus === "active" ? (
-                          <button
-                            type="button"
-                            disabled={isRedeeming}
-                            onClick={() =>
-                              void handleAction(item.couponCode, "redeem")
-                            }
-                            className="rounded-lg bg-[#15803d] px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs hover:bg-[#166534] disabled:opacity-50"
-                          >
-                            一键核销
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleLookup(undefined, item.couponCode)
-                            }
-                            className="rounded-lg border border-[#d4d4d4] px-2.5 py-1 text-[11px] font-semibold text-[#616161] hover:bg-[#f5f5f5]"
-                          >
-                            查看详情
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* ── Collapsible Tool 1: Manual VIP / Compensation Voucher Issuance ── */}
-      <div className="rounded-2xl border border-[#e3e3e3] bg-white shadow-2xs">
-        <button
-          type="button"
-          onClick={() => setShowIssuePanel((v) => !v)}
-          className="flex w-full items-center justify-between px-5 py-4 text-left"
-        >
-          <div className="flex items-center gap-2.5">
-            <Gift className="h-4 w-4 text-[#b8251c]" />
-            <div>
-              <h2 className="text-sm font-bold text-[#1a1a1a]">
-                手动给熟客 / 节日活动派发专属优惠券
-              </h2>
-              <p className="text-xs text-[#616161]">
-                输入顾客邮箱即可直接发券到对方的「我的优惠券」卡包（支持同一顾客拥有多张券）
-              </p>
-            </div>
-          </div>
-          {showIssuePanel ? (
-            <ChevronUp className="h-4 w-4 text-[#616161]" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-[#616161]" />
-          )}
-        </button>
-
-        {showIssuePanel && (
+      {/* ═════════════════════ MODE 3: ISSUE VOUCHERS & PROMO RULES ═════════════════════ */}
+      {workspaceMode === "manage" && (
+        <div className="space-y-5">
+          {/* Section A: Send VIP Voucher with 1-Click Templates */}
           <form
             onSubmit={(e) => void handleIssueVoucher(e)}
-            className="space-y-3.5 border-t border-[#efefef] p-5"
+            className="space-y-4 rounded-2xl border border-[#e3e3e3] bg-white p-5 shadow-2xs sm:p-6"
           >
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#fee2e2] text-[#b8251c]">
+                <Gift className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="text-base font-black text-[#1a1a1a]">
+                  给熟客发一张专属优惠券
+                </h2>
+                <p className="text-xs text-[#616161]">
+                  先点下方常用模板填好内容，再输入对方邮箱点「立即发券」，对方登录官网就能看到。
+                </p>
+              </div>
+            </div>
+
+            {/* 1-Click Templates */}
+            <div>
+              <p className="mb-2 text-xs font-bold text-[#616161]">
+                常用福利快捷模板（点一下自动填写）：
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {QUICK_VOUCHER_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => handleApplyTemplate(tpl)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#e6d2ae] bg-[#fbf6ec] px-3.5 py-2 text-xs font-extrabold text-[#1c1816] transition-colors hover:border-[#b8251c] hover:bg-[#fee2e2]/45"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[#b8251c]" />
+                    {tpl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  顾客电子邮箱（必填）
+                <label className="block text-xs font-bold text-[#1a1a1a]">
+                  顾客邮箱（必填）
                 </label>
                 <input
                   type="email"
@@ -1670,72 +1934,60 @@ export function AdminCouponsClient({
                   value={issueEmail}
                   onChange={(e) => setIssueEmail(e.target.value)}
                   placeholder="customer@example.com"
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3.5 py-2.5 text-sm text-[#1a1a1a]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
+                <label className="block text-xs font-bold text-[#1a1a1a]">
                   顾客称呼（选填）
                 </label>
                 <input
                   type="text"
                   value={issueName}
                   onChange={(e) => setIssueName(e.target.value)}
-                  placeholder="如：王先生 / Sarah"
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  placeholder="如：王同学 / Sarah"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3.5 py-2.5 text-sm text-[#1a1a1a]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  立减金额标签（中文）
+                <label className="block text-xs font-bold text-[#303030]">
+                  优惠内容（中文）
                 </label>
                 <input
                   type="text"
                   required
                   value={issueDiscountZh}
                   onChange={(e) => setIssueDiscountZh(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3.5 py-2 text-xs text-[#1a1a1a]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  Discount Badge (EN)
+                <label className="block text-xs font-bold text-[#303030]">
+                  优惠内容（英文显示给外国客人）
                 </label>
                 <input
                   type="text"
                   required
                   value={issueDiscountEn}
                   onChange={(e) => setIssueDiscountEn(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3.5 py-2 text-xs text-[#1a1a1a]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  券名称（中文）
+                <label className="block text-xs font-bold text-[#303030]">
+                  券标题（中文）
                 </label>
                 <input
                   type="text"
                   required
                   value={issueTitleZh}
                   onChange={(e) => setIssueTitleZh(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3.5 py-2 text-xs text-[#1a1a1a]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  Voucher Title (EN)
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={issueTitleEn}
-                  onChange={(e) => setIssueTitleEn(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  有效天数
+                <label className="block text-xs font-bold text-[#303030]">
+                  有效天数（默认 30 天）
                 </label>
                 <input
                   type="number"
@@ -1745,7 +1997,7 @@ export function AdminCouponsClient({
                   onChange={(e) =>
                     setIssueValidDays(Number(e.target.value) || 30)
                   }
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3.5 py-2 text-xs text-[#1a1a1a]"
                 />
               </div>
             </div>
@@ -1753,58 +2005,38 @@ export function AdminCouponsClient({
             <button
               type="submit"
               disabled={!writable || isIssuing}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#b8251c] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#991b14] disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#b8251c] px-6 py-3 text-sm font-black text-white shadow-sm hover:bg-[#991b14] disabled:opacity-50"
             >
               {isIssuing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Send className="h-3.5 w-3.5" />
+                <Send className="h-4 w-4" />
               )}
-              立即派发到顾客卡包
+              立即发券到顾客卡包
             </button>
           </form>
-        )}
-      </div>
 
-      {/* ── Collapsible Tool 2: Website Welcome Campaign Settings ── */}
-      <div className="rounded-2xl border border-[#e3e3e3] bg-white shadow-2xs">
-        <button
-          type="button"
-          onClick={() => setShowConfigPanel((v) => !v)}
-          className="flex w-full items-center justify-between px-5 py-4 text-left"
-        >
-          <div className="flex items-center gap-2.5">
-            <Settings2 className="h-4 w-4 text-[#1a1a1a]" />
-            <div>
-              <h2 className="text-sm font-bold text-[#1a1a1a]">
-                网站「新客首单领券」活动开关与规则设置
-              </h2>
-              <p className="text-xs text-[#616161]">
-                当前状态：{couponConfig.enabled ? "🟢 开启中" : "⚪ 已暂停"} ·{" "}
-                {couponConfig.discountLabel.zh}（有效期 {couponConfig.validDays}{" "}
-                天）
-              </p>
-            </div>
-          </div>
-          {showConfigPanel ? (
-            <ChevronUp className="h-4 w-4 text-[#616161]" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-[#616161]" />
-          )}
-        </button>
-
-        {showConfigPanel && (
+          {/* Section B: Storewide Promo & Stamp Card Rules */}
           <form
             onSubmit={(e) => void handleSaveConfig(e)}
-            className="space-y-4 border-t border-[#efefef] p-5"
+            className="space-y-4 rounded-2xl border border-[#e3e3e3] bg-white p-5 shadow-2xs sm:p-6"
           >
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#e3e3e3] bg-[#fafafa] p-3.5">
+            <div>
+              <h2 className="text-base font-black text-[#1a1a1a]">
+                网站优惠活动开关与集点卡规则
+              </h2>
+              <p className="text-xs text-[#616161]">
+                平时设置好就不用动；想暂停送新客券或修改集点奖品时，在这里开关并保存。
+              </p>
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#e3e3e3] bg-[#fafafa] p-4">
               <div>
-                <p className="text-xs font-bold text-[#1a1a1a] sm:text-sm">
-                  开启全站「新客首单领券」活动与进站自动弹窗
+                <p className="text-sm font-extrabold text-[#1a1a1a]">
+                  开启全站「新客首单领券」弹窗与横幅
                 </p>
                 <p className="mt-0.5 text-xs text-[#616161]">
-                  关闭后前台将隐藏领券横幅与弹窗；已发出的未过期券仍可正常扫码核销。
+                  关闭后网站不再弹出领券框；已经领过且没过期的券依然可以在柜台正常核销。
                 </p>
               </div>
               <input
@@ -1822,40 +2054,8 @@ export function AdminCouponsClient({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  活动标题（中文）
-                </label>
-                <input
-                  type="text"
-                  value={couponConfig.title.zh}
-                  onChange={(e) =>
-                    setCouponConfig({
-                      ...couponConfig,
-                      title: { ...couponConfig.title, zh: e.target.value },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  Campaign Title (EN)
-                </label>
-                <input
-                  type="text"
-                  value={couponConfig.title.en}
-                  onChange={(e) =>
-                    setCouponConfig({
-                      ...couponConfig,
-                      title: { ...couponConfig.title, en: e.target.value },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  优惠金额/福利标签（中文）
+                <label className="block text-xs font-bold text-[#303030]">
+                  新客优惠金额（中文）
                 </label>
                 <input
                   type="text"
@@ -1869,12 +2069,12 @@ export function AdminCouponsClient({
                       },
                     })
                   }
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  Discount Badge (EN)
+                <label className="block text-xs font-bold text-[#303030]">
+                  新客优惠金额（英文）
                 </label>
                 <input
                   type="text"
@@ -1888,50 +2088,12 @@ export function AdminCouponsClient({
                       },
                     })
                   }
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  说明文案（中文）
-                </label>
-                <input
-                  type="text"
-                  value={couponConfig.subtitle.zh}
-                  onChange={(e) =>
-                    setCouponConfig({
-                      ...couponConfig,
-                      subtitle: {
-                        ...couponConfig.subtitle,
-                        zh: e.target.value,
-                      },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  Subtitle (EN)
-                </label>
-                <input
-                  type="text"
-                  value={couponConfig.subtitle.en}
-                  onChange={(e) =>
-                    setCouponConfig({
-                      ...couponConfig,
-                      subtitle: {
-                        ...couponConfig.subtitle,
-                        en: e.target.value,
-                      },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  领券有效天数（1 - 365 天）
+                <label className="block text-xs font-bold text-[#303030]">
+                  领券有效天数
                 </label>
                 <input
                   type="number"
@@ -1944,12 +2106,12 @@ export function AdminCouponsClient({
                       validDays: Number(e.target.value) || 14,
                     })
                   }
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#303030]">
-                  每张券可用次数（建议保持 1 次防薅）
+                <label className="block text-xs font-bold text-[#303030]">
+                  每张券可用次数（建议保持 1 次）
                 </label>
                 <input
                   type="number"
@@ -1962,19 +2124,19 @@ export function AdminCouponsClient({
                       maxUses: Number(e.target.value) || 1,
                     })
                   }
-                  className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                  className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
                 />
               </div>
             </div>
 
             <div className="space-y-3 border-t border-[#efefef] pt-4">
-              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#e3e3e3] bg-[#fbf6ec] p-3.5">
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#e6d2ae] bg-[#fbf6ec] p-4">
                 <div>
-                  <p className="text-xs font-bold text-[#1a1a1a] sm:text-sm">
-                    开启「15 格集点盖章换美食」活动
+                  <p className="text-sm font-extrabold text-[#1a1a1a]">
+                    开启「15 格集点换美食」盖章活动
                   </p>
                   <p className="mt-0.5 text-xs text-[#616161]">
-                    开启后所有顾客在「我的优惠券」都会有专属 15 格集点卡，集满第 5、10、15 格自动发美食兑换券。
+                    开启后顾客登录卡包可看 15 格集点卡，集满第 5、10、15 格自动发奖品券。
                   </p>
                 </div>
                 <input
@@ -1992,8 +2154,8 @@ export function AdminCouponsClient({
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#303030]">
-                    每次盖章最低消费（£）
+                  <label className="block text-xs font-bold text-[#303030]">
+                    消费满多少镑可盖 1 个章（£）
                   </label>
                   <input
                     type="number"
@@ -2006,12 +2168,12 @@ export function AdminCouponsClient({
                         minSpendPounds: Number(e.target.value) || 10,
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                    className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#303030]">
-                    解锁奖品券有效期（天）
+                  <label className="block text-xs font-bold text-[#303030]">
+                    集点解锁奖品券有效期（天）
                   </label>
                   <input
                     type="number"
@@ -2024,7 +2186,7 @@ export function AdminCouponsClient({
                         rewardValidDays: Number(e.target.value) || 90,
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
+                    className="mt-1 w-full rounded-xl border border-[#c9cccf] px-3 py-2 text-xs text-[#1a1a1a]"
                   />
                 </div>
               </div>
@@ -2037,7 +2199,7 @@ export function AdminCouponsClient({
                   >
                     <div>
                       <span className="text-[11px] font-bold text-[#b8251c]">
-                        第 {m.slot} 格 · 卡面短字（中）
+                        第 {m.slot} 格 · 格子短字（中）
                       </span>
                       <input
                         type="text"
@@ -2052,7 +2214,7 @@ export function AdminCouponsClient({
                     </div>
                     <div>
                       <span className="text-[11px] font-bold text-[#303030]">
-                        解锁券福利标签（中文）
+                        奖品券说明（中文）
                       </span>
                       <input
                         type="text"
@@ -2088,19 +2250,19 @@ export function AdminCouponsClient({
             <button
               type="submit"
               disabled={!writable || isSavingConfig}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1a1a1a] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#303030] disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#1a1a1a] px-5 py-3 text-sm font-black text-white hover:bg-[#303030] disabled:opacity-50"
             >
               {isSavingConfig ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Save className="h-3.5 w-3.5" />
+                <Save className="h-4 w-4" />
               )}
-              <Ticket className="h-3.5 w-3.5" />
+              <Ticket className="h-4 w-4" />
               保存活动规则
             </button>
           </form>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

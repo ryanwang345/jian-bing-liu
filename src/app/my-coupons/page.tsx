@@ -1,21 +1,15 @@
-import { cookies } from "next/headers";
 import type { Metadata } from "next";
 import { CustomerWalletClient } from "@/components/CustomerWalletClient";
 import {
-  DEVICE_COUPON_COOKIE_NAME,
   getCustomerWalletSnapshot,
-  isEmailOtpConfigured,
-  resolveWalletFromDeviceCookie,
+  isGoogleOAuthConfigured,
 } from "@/lib/coupon-service";
-import {
-  CUSTOMER_WALLET_SIGNED_OUT_COOKIE,
-  getCustomerWalletSession,
-} from "@/lib/customer-wallet-auth";
+import { getCustomerWalletSession } from "@/lib/customer-wallet-auth";
 
 export const metadata: Metadata = {
-  title: "我的优惠券 · My Coupons",
+  title: "会员登录与我的优惠券 · My Coupons",
   description:
-    "登录查看并管理你在煎饼刘（Jian Bing Liu）领取的全部优惠券、实时核销状态与专属福利。",
+    "使用账号密码或 Google 登录煎饼刘（Jian Bing Liu），查看并管理你的专属优惠券与集点卡。",
   robots: { index: false, follow: false },
 };
 
@@ -24,45 +18,28 @@ export const dynamic = "force-dynamic";
 export default async function MyCouponsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ email?: string; code?: string }>;
+  searchParams: Promise<{ auth_error?: string }>;
 }) {
-  const [session, cookieStore, emailOtpAvailable, resolvedParams] =
-    await Promise.all([
-      getCustomerWalletSession(),
-      cookies(),
-      isEmailOtpConfigured(),
-      searchParams,
-    ]);
+  const [session, googleOAuthAvailable, resolvedParams] = await Promise.all([
+    getCustomerWalletSession(),
+    isGoogleOAuthConfigured(),
+    searchParams,
+  ]);
 
-  let initialWallet = session
+  const initialWallet = session
     ? await getCustomerWalletSnapshot(session.normalizedEmail)
     : null;
 
-  const signedOutExplicitly =
-    cookieStore.get(CUSTOMER_WALLET_SIGNED_OUT_COOKIE)?.value === "1";
-
-  if (!initialWallet && !signedOutExplicitly) {
-    const deviceCode = cookieStore.get(DEVICE_COUPON_COOKIE_NAME)?.value;
-    if (deviceCode) {
-      initialWallet = await resolveWalletFromDeviceCookie(deviceCode);
-    }
-  }
-
-  const prefillEmail =
-    typeof resolvedParams.email === "string"
-      ? resolvedParams.email.trim().slice(0, 254)
-      : "";
-  const prefillCode =
-    typeof resolvedParams.code === "string"
-      ? resolvedParams.code.trim().slice(0, 24)
+  const authErrorParam =
+    typeof resolvedParams.auth_error === "string"
+      ? resolvedParams.auth_error.trim().slice(0, 64)
       : "";
 
   return (
     <CustomerWalletClient
       initialWallet={initialWallet}
-      initialEmailOtpAvailable={emailOtpAvailable}
-      initialPrefillEmail={prefillEmail}
-      initialPrefillCode={prefillCode}
+      initialGoogleOAuthAvailable={googleOAuthAvailable}
+      initialAuthErrorCode={authErrorParam}
     />
   );
 }

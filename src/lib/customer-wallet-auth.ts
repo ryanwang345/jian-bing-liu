@@ -4,6 +4,7 @@ import { getRuntimeEnv } from "@/lib/runtime-env";
 
 export const CUSTOMER_WALLET_COOKIE_NAME = "jbl_customer_wallet";
 export const CUSTOMER_WALLET_SIGNED_OUT_COOKIE = "jbl_wallet_signed_out";
+export const GOOGLE_OAUTH_STATE_COOKIE = "jbl_google_oauth_state";
 export const CUSTOMER_WALLET_MAX_AGE_SEC = 90 * 24 * 60 * 60; // 90 days
 
 export interface CustomerWalletSession {
@@ -53,8 +54,7 @@ async function getWalletSigningSecret(): Promise<string> {
     return envSecret;
   }
 
-  // Self-bootstrapping 256-bit secret persisted in private Cloudflare D1 so
-  // tokens stay unforgeable across all Worker isolates with zero manual setup.
+  // Self-bootstrapping 256-bit secret persisted in private Cloudflare D1
   const db = await getMenuDb();
   if (db) {
     try {
@@ -92,7 +92,7 @@ async function getWalletSigningSecret(): Promise<string> {
         return row.secret;
       }
     } catch {
-      // Fall through to deterministic fallback in read-only / local test mode
+      // Fall through to deterministic fallback in read-only / local mode
     }
   }
 
@@ -112,7 +112,21 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
   );
 }
 
-export function normalizeCustomerPin(raw: string | undefined | null): string | null {
+export function normalizeCustomerUsername(
+  raw: string | undefined | null
+): { username: string; normalized: string } | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^[a-zA-Z0-9._-]{3,32}$/.test(trimmed)) return null;
+  return {
+    username: trimmed,
+    normalized: trimmed.toLowerCase(),
+  };
+}
+
+export function normalizeCustomerPin(
+  raw: string | undefined | null
+): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!/^\d{4,8}$/.test(trimmed)) return null;
@@ -145,29 +159,83 @@ export async function hashCustomerPin(
     .join("");
 }
 
-export async function hashEmailOtp(
-  normalizedEmail: string,
-  otpCode: string
-): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(`jbl-wallet-otp-v1:${normalizedEmail}:${otpCode}`)
-  );
-  return Array.from(new Uint8Array(digest))
+/**
+ * PBKDF2-HMAC-SHA256 salted password hashing formatted as `pbkdf2$<saltHex>$<hashHex>`.
+ */
+export async function hashCustomerPassword(password: string): Promise<string> {
+  const saltBytes = new Uint8Array(16);
+  crypto.getRandomValues(saltBytes);
+  const saltHex = Array.from(saltBytes)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    { name: "PBKDF2" },
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: new TextEncoder().encode(`jbl-pw-v1:${saltHex}`),
+      iterations: 50000,
+      hash: "SHA-256",
+    },
+    keyMaterial,
+    256
+  );
+  const hashHex = Array.from(new Uint8Array(bits))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  return `pbkdf2$${saltHex}$${hashHex}`;
 }
 
-export async function createCustomerWalletToken(
-  session: CustomerWalletSession
+export async function verifyCustomerPassword(
+  password: string,
+  storedHash: string
+): Promise<boolean> {
+  const parts = storedHash.split("$");
+  if (parts.length !== 3 || parts[0] !== "pbkdf2") return false;
+  const [, saltHex, expectedHex] = parts;
+  if (!saltHex || !expectedHex) return false;
+
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    { name: "PBKDF2" },
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: new TextEncoder().encode(`jbl-pw-v1:${saltHex}`),
+      iterations: 50000,
+      hash: "SHA-256",
+    },
+    keyMaterial,
+    256
+  );
+  const actualHex = Array.from(new Uint8Array(bits))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  if (actualHex.length !== expectedHex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < actualHex.length; i += 1) {
+    diff |= actualHex.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export async function createSignedJsonToken(
+  payloadObj: Record<string, unknown>
 ): Promise<string> {
-  const payload: SignedWalletPayload = {
-    email: session.email,
-    normalizedEmail: session.normalizedEmail,
-    exp: Math.floor(Date.now() / 1000) + CUSTOMER_WALLET_MAX_AGE_SEC,
-  };
   const payloadSegment = toBase64Url(
-    new TextEncoder().encode(JSON.stringify(payload))
+    new TextEncoder().encode(JSON.stringify(payloadObj))
   );
   const secret = await getWalletSigningSecret();
   const key = await importHmacKey(secret);
@@ -179,9 +247,9 @@ export async function createCustomerWalletToken(
   return `${payloadSegment}.${toBase64Url(new Uint8Array(sigBuffer))}`;
 }
 
-export async function verifyCustomerWalletToken(
+export async function verifySignedJsonToken<T extends Record<string, unknown>>(
   token: string | undefined | null
-): Promise<CustomerWalletSession | null> {
+): Promise<T | null> {
   if (!token) return null;
   const dotIdx = token.indexOf(".");
   if (dotIdx <= 0 || dotIdx === token.length - 1) return null;
@@ -203,33 +271,69 @@ export async function verifyCustomerWalletToken(
     );
     if (!valid) return null;
 
-    const parsed = JSON.parse(
-      new TextDecoder().decode(payloadBytes)
-    ) as Partial<SignedWalletPayload>;
-
-    if (
-      typeof parsed.email !== "string" ||
-      typeof parsed.normalizedEmail !== "string" ||
-      typeof parsed.exp !== "number"
-    ) {
-      return null;
-    }
-
-    if (parsed.exp <= Math.floor(Date.now() / 1000)) {
-      return null;
-    }
-
-    return {
-      email: parsed.email,
-      normalizedEmail: parsed.normalizedEmail,
+    const parsed = JSON.parse(new TextDecoder().decode(payloadBytes)) as T & {
+      exp?: number;
     };
+    if (typeof parsed.exp === "number" && parsed.exp <= Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
+}
+
+export async function createCustomerWalletToken(
+  session: CustomerWalletSession
+): Promise<string> {
+  const payload: SignedWalletPayload = {
+    email: session.email,
+    normalizedEmail: session.normalizedEmail,
+    exp: Math.floor(Date.now() / 1000) + CUSTOMER_WALLET_MAX_AGE_SEC,
+  };
+  return createSignedJsonToken(
+    payload as unknown as Record<string, unknown>
+  );
+}
+
+export async function verifyCustomerWalletToken(
+  token: string | undefined | null
+): Promise<CustomerWalletSession | null> {
+  const parsed = await verifySignedJsonToken<{
+    email?: unknown;
+    normalizedEmail?: unknown;
+    exp?: unknown;
+  }>(token);
+  if (
+    !parsed ||
+    typeof parsed.email !== "string" ||
+    typeof parsed.normalizedEmail !== "string"
+  ) {
+    return null;
+  }
+  return {
+    email: parsed.email,
+    normalizedEmail: parsed.normalizedEmail,
+  };
 }
 
 export async function getCustomerWalletSession(): Promise<CustomerWalletSession | null> {
   const cookieStore = await cookies();
   const raw = cookieStore.get(CUSTOMER_WALLET_COOKIE_NAME)?.value;
   return verifyCustomerWalletToken(raw);
+}
+
+export async function generatePkcePair(): Promise<{
+  verifier: string;
+  challenge: string;
+}> {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const verifier = toBase64Url(bytes);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(verifier)
+  );
+  const challenge = toBase64Url(new Uint8Array(digest));
+  return { verifier, challenge };
 }
