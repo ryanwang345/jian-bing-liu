@@ -4,6 +4,7 @@ import {
   googleRating as fallbackRating,
   type CustomerReview,
 } from "@/data/reviews";
+import { getMenuDb } from "@/lib/cf-bindings";
 import { getRuntimeEnv } from "@/lib/runtime-env";
 
 export interface LiveGooglePhoto {
@@ -67,13 +68,14 @@ interface GoogleTextSearchResponse {
 }
 
 const DEFAULT_MIN_RATING = 4;
-const CACHE_REVALIDATE_SECONDS = 3600; // 1 hour
+const CACHE_REVALIDATE_SECONDS = 60 * 60 * 24 * 7; // 7 days (refreshed by Cron)
 const CACHE_TTL_MS = CACHE_REVALIDATE_SECONDS * 1000;
 const PLACE_ID_CACHE_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const FETCH_TIMEOUT_MS = 2200;
 
 const EDGE_REVIEWS_CACHE_KEY = "https://cache.internal/reviews-payload-v1";
 const EDGE_PLACE_ID_CACHE_KEY = "https://cache.internal/google-place-id-v1";
+const D1_REVIEWS_CACHE_KEY = "reviews_cache_v1";
 
 let cachedPlaceId: string | null = null;
 let memoryCache: { payload: ReviewsPayload; expiresAt: number } | null = null;
@@ -669,28 +671,87 @@ async function computeDynamicReviews(): Promise<ReviewsPayload> {
     payload,
     Math.floor(ttl / 1000)
   );
+  if (googleData.status === "ok" || googleData.reviews.length > 0) {
+    await writeD1ReviewsCache(payload);
+  }
   return payload;
 }
 
+async function readD1ReviewsCache(): Promise<ReviewsPayload | null> {
+  try {
+    const db = await getMenuDb();
+    if (!db) return null;
+    const row = await db
+      .prepare("SELECT value FROM site_settings WHERE key = ?")
+      .bind(D1_REVIEWS_CACHE_KEY)
+      .first<{ value: string }>();
+    if (!row?.value) return null;
+    return JSON.parse(row.value) as ReviewsPayload;
+  } catch {
+    return null;
+  }
+}
+
+async function writeD1ReviewsCache(payload: ReviewsPayload): Promise<void> {
+  try {
+    const db = await getMenuDb();
+    if (!db) return;
+    await db
+      .prepare(
+        `INSERT INTO site_settings (key, value, updated_at)
+         VALUES (?, ?, datetime('now'))
+         ON CONFLICT(key) DO UPDATE SET
+           value = excluded.value,
+           updated_at = datetime('now')`
+      )
+      .bind(D1_REVIEWS_CACHE_KEY, JSON.stringify(payload))
+      .run();
+  } catch {
+    // Ignore D1 write failures so Cron never crashes
+  }
+}
+
+function buildStaticFallbackPayload(): ReviewsPayload {
+  return {
+    rating: {
+      ...fallbackRating,
+      isLive: false,
+    },
+    reviews: fallbackReviews,
+    googlePhotos: [],
+    sources: {
+      googlePlacesConfigured: false,
+      customFeedConfigured: false,
+      googleStatus: "missing_key",
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Cron-only refresh: calls upstream Google Places API and persists the result
+ * into Worker memory, Edge Cache, and D1 so customer traffic never hits Google.
+ */
+export async function refreshDynamicReviews(): Promise<ReviewsPayload> {
+  if (!inFlightRefresh) {
+    inFlightRefresh = computeDynamicReviews().finally(() => {
+      inFlightRefresh = null;
+    });
+  }
+  return inFlightRefresh;
+}
+
+/**
+ * Customer-facing read path: strictly reads from memory, Edge Cache, D1, or
+ * static fallback reviews — NEVER makes upstream requests to Google Places API.
+ */
 export async function getDynamicReviews(): Promise<ReviewsPayload> {
   const now = Date.now();
 
-  // Fast path: fresh in-memory cache (< 0.1ms)
   if (memoryCache && now < memoryCache.expiresAt) {
     return memoryCache.payload;
   }
 
-  // Stale-while-revalidate: serve stale immediately while refreshing in background
-  if (memoryCache) {
-    if (!inFlightRefresh) {
-      inFlightRefresh = computeDynamicReviews().finally(() => {
-        inFlightRefresh = null;
-      });
-    }
-    return memoryCache.payload;
-  }
-
-  // Cold isolate: check Cloudflare Edge Cache before calling upstream Google API
   const edgeCached = await readEdgeJsonCache<ReviewsPayload>(
     EDGE_REVIEWS_CACHE_KEY
   );
@@ -702,13 +763,26 @@ export async function getDynamicReviews(): Promise<ReviewsPayload> {
     return edgeCached;
   }
 
-  // Cold boot: coalesce concurrent requests into one upstream fetch
-  if (!inFlightRefresh) {
-    inFlightRefresh = computeDynamicReviews().finally(() => {
-      inFlightRefresh = null;
-    });
+  const d1Cached = await readD1ReviewsCache();
+  if (d1Cached) {
+    memoryCache = {
+      payload: d1Cached,
+      expiresAt: now + CACHE_TTL_MS,
+    };
+    await writeEdgeJsonCache(
+      EDGE_REVIEWS_CACHE_KEY,
+      d1Cached,
+      CACHE_REVALIDATE_SECONDS
+    );
+    return d1Cached;
   }
-  return inFlightRefresh;
+
+  const fallback = buildStaticFallbackPayload();
+  memoryCache = {
+    payload: fallback,
+    expiresAt: now + 60_000,
+  };
+  return fallback;
 }
 
 /**
